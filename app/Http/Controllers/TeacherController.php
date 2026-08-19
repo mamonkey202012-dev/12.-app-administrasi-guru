@@ -37,6 +37,7 @@ class TeacherController extends Controller
                     return [
                         'id' => $s->id,
                         'nama' => $s->name,
+                        'name' => $s->name,
                         'nisn' => $s->nisn,
                         'jk' => $s->jk,
                         'agama' => $s->agama,
@@ -111,6 +112,7 @@ class TeacherController extends Controller
                         'tanggal' => $j->tanggal,
                         'mapel' => $j->mapel_name,
                         'materi' => $j->materi,
+                        'link_rpp' => $j->link_rpp,
                     ];
                 });
 
@@ -579,6 +581,7 @@ class TeacherController extends Controller
             'tanggal' => 'required|date',
             'mapel' => 'nullable|string',
             'materi' => 'required|string',
+            'link_rpp' => 'nullable|string|max:500',
         ]);
 
         if (isset($data['id'])) {
@@ -586,7 +589,8 @@ class TeacherController extends Controller
             $jurnal->update([
                 'tanggal' => $data['tanggal'],
                 'mapel_name' => $data['mapel'],
-                'materi' => $data['materi']
+                'materi' => $data['materi'],
+                'link_rpp' => $data['link_rpp'] ?? null,
             ]);
             $msg = 'Jurnal berhasil diperbarui';
         } else {
@@ -595,7 +599,8 @@ class TeacherController extends Controller
                 'user_id' => Auth::id(),
                 'tanggal' => $data['tanggal'],
                 'mapel_name' => $data['mapel'],
-                'materi' => $data['materi']
+                'materi' => $data['materi'],
+                'link_rpp' => $data['link_rpp'] ?? null,
             ]);
             $msg = 'Jurnal berhasil ditambahkan';
         }
@@ -638,6 +643,78 @@ class TeacherController extends Controller
         return redirect()->back()->with('success', 'Jadwal pelajaran berhasil dihapus');
     }
 
+    // Import CSV Jadwal Pelajaran
+    public function importJadwalCSV(Request $request)
+    {
+        $request->validate([
+            'class_id' => 'required|exists:classes,id',
+            'csv_file' => 'required|file|max:5120',
+        ]);
+
+        $classId = $request->class_id;
+        $userId = Auth::id();
+        $file = $request->file('csv_file');
+        $handle = fopen($file->getRealPath(), 'r');
+
+        if (!$handle) {
+            return redirect()->back()->with('error', 'Gagal membaca file CSV');
+        }
+
+        // Read header
+        $header = fgetcsv($handle, 1000, ',');
+        if ($header && count($header) == 1 && strpos($header[0], ';') !== false) {
+            $header = explode(';', $header[0]);
+        }
+
+        $importedCount = 0;
+        $validDays = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+        while (($row = fgetcsv($handle, 1000, ',')) !== false) {
+            if ($row && count($row) == 1 && strpos($row[0], ';') !== false) {
+                $row = explode(';', $row[0]);
+            }
+            if ($row && count($row) >= 2) {
+                $hari = ucfirst(strtolower(trim($row[0])));
+                $mapel = trim($row[1] ?? '');
+                $jamMulai = trim($row[2] ?? '07:30');
+                $jamSelesai = trim($row[3] ?? '08:40');
+
+                // Check if row is header
+                if (strtolower($hari) === 'hari') {
+                    continue;
+                }
+
+                if (in_array($hari, $validDays) && !empty($mapel)) {
+                    Jadwal::create([
+                        'class_id' => $classId,
+                        'user_id' => $userId,
+                        'hari' => $hari,
+                        'mapel_name' => $mapel,
+                        'jam_mulai' => $jamMulai,
+                        'jam_selesai' => $jamSelesai,
+                    ]);
+
+                    // Make sure mapel exists in class subjects
+                    Mapel::firstOrCreate([
+                        'class_id' => $classId,
+                        'name' => $mapel,
+                    ], [
+                        'user_id' => $userId,
+                    ]);
+
+                    $importedCount++;
+                }
+            }
+        }
+        fclose($handle);
+
+        if ($importedCount === 0) {
+            return redirect()->back()->with('error', 'Tidak ada data jadwal valid yang diimpor. Pastikan format CSV: Hari, Mata Pelajaran, Jam Mulai, Jam Selesai');
+        }
+
+        return redirect()->back()->with('success', "$importedCount Jadwal pelajaran berhasil diimpor dari file CSV!");
+    }
+
     // Piket Action
     public function savePiket(Request $request)
     {
@@ -667,6 +744,38 @@ class TeacherController extends Controller
         }
 
         return redirect()->back()->with('success', 'Jadwal piket kelas berhasil disimpan');
+    }
+
+    public function savePiketAll(Request $request)
+    {
+        $request->validate([
+            'class_id' => 'required|exists:classes,id',
+            'piket_data' => 'required|array',
+        ]);
+
+        $classId = $request->class_id;
+        $userId = Auth::id();
+
+        // Delete all piket for this class and teacher
+        JadwalPiket::where('class_id', $classId)
+            ->where('user_id', $userId)
+            ->delete();
+
+        // Re-add per day
+        foreach ($request->piket_data as $hari => $siswaIds) {
+            if (is_array($siswaIds)) {
+                foreach ($siswaIds as $sId) {
+                    JadwalPiket::create([
+                        'class_id' => $classId,
+                        'user_id' => $userId,
+                        'hari' => $hari,
+                        'siswa_id' => $sId
+                    ]);
+                }
+            }
+        }
+
+        return redirect()->back()->with('success', 'Seluruh jadwal piket kelas berhasil diperbarui');
     }
 
     // Violations Actions
@@ -789,5 +898,297 @@ class TeacherController extends Controller
         }
 
         return redirect()->back()->with('success', 'Seluruh data kelas berhasil direset');
+    }
+
+    // Export Backup JSON
+    public function exportClassBackup(Request $request)
+    {
+        $request->validate(['class_id' => 'required|exists:classes,id']);
+        $kelas = Kelas::findOrFail($request->class_id);
+        $userId = Auth::id();
+        $user = Auth::user();
+
+        $siswas = Siswa::where('class_id', $kelas->id)->get();
+        $mapels = Mapel::where('class_id', $kelas->id)->get();
+        
+        $absensis = Absensi::join('siswas', 'absensis.siswa_id', '=', 'siswas.id')
+            ->where('siswas.class_id', $kelas->id)
+            ->select('absensis.*', 'siswas.nisn')
+            ->get();
+
+        $jurnals = Jurnal::where('class_id', $kelas->id)->get();
+        $jadwals = Jadwal::where('class_id', $kelas->id)->get();
+        $jadwalPikets = JadwalPiket::where('class_id', $kelas->id)->get();
+        $pelanggarans = Pelanggaran::where('class_id', $kelas->id)->get();
+        $inventaris = Inventaris::where('class_id', $kelas->id)->get();
+        $peminjamans = Peminjaman::where('class_id', $kelas->id)->get();
+        $gradingColumns = GradingColumn::where('class_id', $kelas->id)->get();
+        $nilais = Nilai::join('grading_columns', 'nilais.grading_column_id', '=', 'grading_columns.id')
+            ->where('grading_columns.class_id', $kelas->id)
+            ->select('nilais.*')
+            ->get();
+
+        $backupData = [
+            'app' => 'Administrasi Digital Guru',
+            'version' => '2.5',
+            'backup_timestamp' => now()->toDateTimeString(),
+            'tahun_pelajaran' => $user->tahun_pelajaran ?? '2025/2026',
+            'class_name' => $kelas->name,
+            'teacher_name' => $user->name,
+            'siswas' => $siswas,
+            'mapels' => $mapels,
+            'absensis' => $absensis,
+            'jurnals' => $jurnals,
+            'jadwals' => $jadwals,
+            'jadwal_pikets' => $jadwalPikets,
+            'pelanggarans' => $pelanggarans,
+            'inventaris' => $inventaris,
+            'peminjamans' => $peminjamans,
+            'grading_columns' => $gradingColumns,
+            'nilais' => $nilais,
+        ];
+
+        $filename = 'Backup_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $kelas->name) . '_' . date('Y-m-d_H-i-s') . '.json';
+
+        return response()->streamDownload(function () use ($backupData) {
+            echo json_encode($backupData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        }, $filename, [
+            'Content-Type' => 'application/json',
+        ]);
+    }
+
+    // Export Backup JSON for ALL Classes
+    public function exportAllBackup(Request $request)
+    {
+        $userId = Auth::id();
+        $user = Auth::user();
+        
+        // Guru kelas only gets their assigned class(es), Guru mapel gets all classes
+        if ($user->role === 'guru_kelas') {
+            $allClasses = Kelas::where('user_id', $user->id)->get();
+            if ($allClasses->isEmpty()) {
+                $allClasses = Kelas::all();
+            }
+        } else {
+            $allClasses = Kelas::all();
+        }
+
+        $classesData = [];
+        foreach ($allClasses as $kelas) {
+            $siswas = Siswa::where('class_id', $kelas->id)->get();
+            $mapels = Mapel::where('class_id', $kelas->id)->get();
+            
+            $absensis = Absensi::join('siswas', 'absensis.siswa_id', '=', 'siswas.id')
+                ->where('siswas.class_id', $kelas->id)
+                ->select('absensis.*', 'siswas.nisn')
+                ->get();
+
+            $jurnals = Jurnal::where('class_id', $kelas->id)->get();
+            $jadwals = Jadwal::where('class_id', $kelas->id)->get();
+            $jadwalPikets = JadwalPiket::where('class_id', $kelas->id)->get();
+            $pelanggarans = Pelanggaran::where('class_id', $kelas->id)->get();
+            $inventaris = Inventaris::where('class_id', $kelas->id)->get();
+            $peminjamans = Peminjaman::where('class_id', $kelas->id)->get();
+            $gradingColumns = GradingColumn::where('class_id', $kelas->id)->get();
+            $nilais = Nilai::join('grading_columns', 'nilais.grading_column_id', '=', 'grading_columns.id')
+                ->where('grading_columns.class_id', $kelas->id)
+                ->select('nilais.*')
+                ->get();
+
+            $classesData[] = [
+                'class_info' => $kelas,
+                'siswas' => $siswas,
+                'mapels' => $mapels,
+                'absensis' => $absensis,
+                'jurnals' => $jurnals,
+                'jadwals' => $jadwals,
+                'jadwal_pikets' => $jadwalPikets,
+                'pelanggarans' => $pelanggarans,
+                'inventaris' => $inventaris,
+                'peminjamans' => $peminjamans,
+                'grading_columns' => $gradingColumns,
+                'nilais' => $nilais,
+            ];
+        }
+
+        $backupData = [
+            'app' => 'Administrasi Digital Guru',
+            'type' => 'GLOBAL_ALL_CLASSES',
+            'version' => '2.5',
+            'backup_timestamp' => now()->toDateTimeString(),
+            'tahun_pelajaran' => $user->tahun_pelajaran ?? '2025/2026',
+            'teacher_name' => $user->name,
+            'total_classes' => count($classesData),
+            'classes' => $classesData,
+        ];
+
+        $filename = 'Backup_Seluruh_Kelas_' . date('Y-m-d_H-i-s') . '.json';
+
+        return response()->streamDownload(function () use ($backupData) {
+            echo json_encode($backupData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        }, $filename, [
+            'Content-Type' => 'application/json',
+        ]);
+    }
+
+    // Import / Restore Backup JSON (Tarik Data Semester)
+    public function importClassBackup(Request $request)
+    {
+        $request->validate([
+            'class_id' => 'required',
+            'backup_file' => 'required|file|mimes:json,txt|max:10240',
+            'import_mode' => 'required|in:students_only,full_restore',
+        ]);
+
+        $targetClassId = $request->class_id;
+        $userId = Auth::id();
+        $importMode = $request->import_mode;
+
+        $content = file_get_contents($request->file('backup_file')->getRealPath());
+        $data = json_decode($content, true);
+
+        if (!$data) {
+            return redirect()->back()->with('error', 'Format file backup JSON tidak valid atau rusak');
+        }
+
+        DB::beginTransaction();
+        try {
+            // Determine if global backup or single class backup
+            $isGlobal = isset($data['type']) && $data['type'] === 'GLOBAL_ALL_CLASSES' && isset($data['classes']);
+            $classListToProcess = $isGlobal ? $data['classes'] : [$data];
+
+            foreach ($classListToProcess as $classPayload) {
+                // If global backup, find or create corresponding class by name
+                if ($isGlobal && isset($classPayload['class_info']['name'])) {
+                    $className = $classPayload['class_info']['name'];
+                    $targetClass = Kelas::firstOrCreate(['name' => $className], ['user_id' => $userId]);
+                    $classId = $targetClass->id;
+                } else {
+                    $classId = $targetClassId;
+                }
+
+                $siswaIdMapping = [];
+                if (isset($classPayload['siswas']) && is_array($classPayload['siswas'])) {
+                    foreach ($classPayload['siswas'] as $s) {
+                        $existing = Siswa::where('class_id', $classId)
+                            ->where(function($q) use ($s) {
+                                if (!empty($s['nisn'])) {
+                                    $q->where('nisn', $s['nisn']);
+                                } else {
+                                    $q->where('name', $s['name']);
+                                }
+                            })->first();
+
+                        if (!$existing) {
+                            $newSiswa = Siswa::create([
+                                'class_id' => $classId,
+                                'name' => $s['name'],
+                                'nisn' => $s['nisn'] ?? null,
+                                'jk' => $s['jk'] ?? 'L',
+                                'agama' => $s['agama'] ?? 'Islam',
+                                'tempat_lahir' => $s['tempat_lahir'] ?? null,
+                                'tanggal_lahir' => $s['tanggal_lahir'] ?? null,
+                                'alamat' => $s['alamat'] ?? null,
+                                'nama_ayah' => $s['nama_ayah'] ?? null,
+                                'nama_ibu' => $s['nama_ibu'] ?? null,
+                                'hp_ortu' => $s['hp_ortu'] ?? null,
+                                'foto' => $s['foto'] ?? null,
+                            ]);
+                            $siswaIdMapping[$s['id']] = $newSiswa->id;
+                        } else {
+                            $siswaIdMapping[$s['id']] = $existing->id;
+                        }
+                    }
+                }
+
+                // Import Subjects (Mapel)
+                if (isset($classPayload['mapels']) && is_array($classPayload['mapels'])) {
+                    foreach ($classPayload['mapels'] as $m) {
+                        Mapel::firstOrCreate([
+                            'class_id' => $classId,
+                            'name' => $m['name'],
+                        ], [
+                            'user_id' => $userId,
+                        ]);
+                    }
+                }
+
+                // Full restore
+                if ($importMode === 'full_restore') {
+                    // Absensi
+                    if (isset($classPayload['absensis']) && is_array($classPayload['absensis'])) {
+                        foreach ($classPayload['absensis'] as $a) {
+                            $newSId = $siswaIdMapping[$a['siswa_id']] ?? null;
+                            if ($newSId) {
+                                Absensi::firstOrCreate([
+                                    'siswa_id' => $newSId,
+                                    'tanggal' => $a['tanggal'],
+                                ], [
+                                    'user_id' => $userId,
+                                    'status' => $a['status'],
+                                ]);
+                            }
+                        }
+                    }
+
+                    // Jurnal
+                    if (isset($classPayload['jurnals']) && is_array($classPayload['jurnals'])) {
+                        foreach ($classPayload['jurnals'] as $j) {
+                            Jurnal::firstOrCreate([
+                                'class_id' => $classId,
+                                'tanggal' => $j['tanggal'],
+                                'mapel_name' => $j['mapel_name'] ?? null,
+                            ], [
+                                'user_id' => $userId,
+                                'materi' => $j['materi'],
+                            ]);
+                        }
+                    }
+
+                    // Jadwal
+                    if (isset($classPayload['jadwals']) && is_array($classPayload['jadwals'])) {
+                        foreach ($classPayload['jadwals'] as $jd) {
+                            Jadwal::firstOrCreate([
+                                'class_id' => $classId,
+                                'hari' => $jd['hari'],
+                                'mapel_name' => $jd['mapel_name'],
+                            ], [
+                                'user_id' => $userId,
+                                'jam_mulai' => $jd['jam_mulai'],
+                                'jam_selesai' => $jd['jam_selesai'],
+                            ]);
+                        }
+                    }
+
+                    // Inventaris
+                    if (isset($classPayload['inventaris']) && is_array($classPayload['inventaris'])) {
+                        foreach ($classPayload['inventaris'] as $inv) {
+                            Inventaris::firstOrCreate([
+                                'class_id' => $classId,
+                                'nama_barang' => $inv['nama_barang'],
+                            ], [
+                                'user_id' => $userId,
+                                'jumlah' => $inv['jumlah'] ?? 1,
+                                'kondisi' => $inv['kondisi'] ?? 'Baik',
+                                'keterangan' => $inv['keterangan'] ?? null,
+                            ]);
+                        }
+                    }
+                }
+            }
+
+            DB::commit();
+            $msg = $isGlobal 
+                ? 'Seluruh data dari backup global semua kelas berhasil diimpor!' 
+                : ($importMode === 'students_only' 
+                    ? 'Daftar siswa & mapel berhasil ditarik!' 
+                    : 'Restorasi data kelas berhasil diproses!');
+
+            return redirect()->back()->with('success', $msg);
+
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return redirect()->back()->with('error', 'Gagal memproses data: ' . $e->getMessage());
+        }
     }
 }

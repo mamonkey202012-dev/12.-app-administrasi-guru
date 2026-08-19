@@ -58,9 +58,11 @@ Route::middleware(['auth', 'verified', 'role:guru_kelas,guru_mapel'])->group(fun
     // Schedules
     Route::post('/schedules', [TeacherController::class, 'storeJadwal'])->name('schedules.store');
     Route::delete('/schedules/{jadwal}', [TeacherController::class, 'destroyJadwal'])->name('schedules.destroy');
+    Route::post('/schedules/import-csv', [TeacherController::class, 'importJadwalCSV'])->name('schedules.import_csv');
     
     // Piket
     Route::post('/piket', [TeacherController::class, 'savePiket'])->name('piket.save');
+    Route::post('/piket/all', [TeacherController::class, 'savePiketAll'])->name('piket.save_all');
     
     // Violations (Pelanggaran)
     Route::post('/violations', [TeacherController::class, 'storeViolation'])->name('violations.store');
@@ -74,8 +76,11 @@ Route::middleware(['auth', 'verified', 'role:guru_kelas,guru_mapel'])->group(fun
     Route::post('/loans', [TeacherController::class, 'storeLoan'])->name('loans.store');
     Route::delete('/loans/{loan}', [TeacherController::class, 'destroyLoan'])->name('loans.destroy');
     
-    // Reset Data
+    // Reset Data & Backup Restore
     Route::post('/classes/reset-data', [TeacherController::class, 'resetClassData'])->name('classes.reset_data');
+    Route::post('/classes/backup', [TeacherController::class, 'exportClassBackup'])->name('classes.backup');
+    Route::post('/classes/backup-all', [TeacherController::class, 'exportAllBackup'])->name('classes.backup_all');
+    Route::post('/classes/restore', [TeacherController::class, 'importClassBackup'])->name('classes.restore');
 });
 
 Route::middleware(['auth', 'verified', 'role:kepsek'])->group(function () {

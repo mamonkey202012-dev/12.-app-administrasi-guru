@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Jurnal extends Model
 {
     protected $table = 'jurnals';
-    protected $fillable = ['class_id', 'user_id', 'tanggal', 'mapel_name', 'materi'];
+    protected $fillable = ['class_id', 'user_id', 'tanggal', 'mapel_name', 'materi', 'link_rpp'];
 
     public function kelas(): BelongsTo
     {

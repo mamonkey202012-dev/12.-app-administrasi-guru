@@ -10,6 +10,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const [currentClassId, setCurrentClassId] = useState(initialClasses[0]?.id || null);
     const [activeTab, setActiveTab] = useState('dashboard');
     const [isDarkTheme, setIsDarkTheme] = useState(false);
+    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [accentColor, setAccentColor] = useState('#007aff');
     const [currentTime, setCurrentTime] = useState('');
     const [currentDate, setCurrentDate] = useState('');
@@ -72,11 +73,13 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     // Theme effect
     useEffect(() => {
         if (isDarkTheme) {
-            document.body.classList.add('theme-dark');
+            document.documentElement.classList.add('dark');
+            document.body.classList.add('theme-dark', 'dark');
             document.body.classList.remove('theme-light');
         } else {
+            document.documentElement.classList.remove('dark');
             document.body.classList.add('theme-light');
-            document.body.classList.remove('theme-dark');
+            document.body.classList.remove('theme-dark', 'dark');
         }
     }, [isDarkTheme]);
 
@@ -129,7 +132,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const csvForm = useForm({ class_id: null, csv_file: null });
     const mapelForm = useForm({ class_id: null, name: '' });
     const gradingColumnForm = useForm({ class_id: null, mapel_id: null, name: '', id: null });
-    const journalForm = useForm({ id: null, class_id: null, tanggal: '', mapel: '', materi: '' });
+    const journalForm = useForm({ id: null, class_id: null, tanggal: '', mapel: '', materi: '', link_rpp: '' });
     const scheduleForm = useForm({ class_id: null, hari: 'Senin', mapel: '', jamMulai: '', jamSelesai: '' });
     
     // Save profile action
@@ -376,6 +379,51 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         });
     };
 
+    // Backup & Restore / Tarik Data States & Handlers
+    const [restoreFile, setRestoreFile] = useState(null);
+    const [restoreMode, setRestoreMode] = useState('students_only');
+    const [isRestoring, setIsRestoring] = useState(false);
+    const [jurnalSubTab, setJurnalSubTab] = useState('jurnal');
+
+    const handleBackupRestoreSubmit = (e) => {
+        e.preventDefault();
+        if (!restoreFile) {
+            showToast('Silakan pilih file backup JSON terlebih dahulu', 'error');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('class_id', currentClassId);
+        formData.append('backup_file', restoreFile);
+        formData.append('import_mode', restoreMode);
+
+        setIsRestoring(true);
+        router.post(route('classes.restore'), formData, {
+            onSuccess: () => {
+                setIsRestoring(false);
+                setRestoreFile(null);
+                showToast('Proses tarik / impor data semester berhasil!');
+            },
+            onError: () => {
+                setIsRestoring(false);
+                showToast('Gagal memproses file backup JSON', 'error');
+            }
+        });
+    };
+
+    const handleResetClassData = () => {
+        triggerConfirm(
+            'Reset Data Operasional Kelas?', 
+            `Apakah Anda yakin ingin mereset seluruh data absensi, jurnal, jadwal, inventaris, dan nilai pada kelas "${activeClass?.name}"? Data siswa dan mata pelajaran akan tetap tersimpan.`, 
+            () => {
+                router.post(route('classes.reset_data'), { class_id: currentClassId }, {
+                    onSuccess: () => showToast('Data operasional kelas berhasil direset'),
+                    onError: () => showToast('Gagal mereset data kelas', 'error')
+                });
+            }
+        );
+    };
+
     // Journals actions
     const handleJournalSubmit = (e) => {
         e.preventDefault();
@@ -388,6 +436,24 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         });
     };
 
+    const handleEditJournal = (j) => {
+        journalForm.setData({
+            id: j.id,
+            class_id: currentClassId,
+            tanggal: j.tanggal,
+            mapel: j.mapel || '',
+            materi: j.materi,
+            link_rpp: j.link_rpp || ''
+        });
+        showToast(`Mode Edit: Mengedit jurnal tanggal ${j.tanggal}`);
+        setTimeout(() => {
+            const formElem = document.getElementById('formJurnal');
+            if (formElem) {
+                formElem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }, 50);
+    };
+
     const handleDeleteJournal = (id) => {
         triggerConfirm('Hapus Jurnal?', 'Yakin ingin menghapus postingan jurnal harian ini?', () => {
             router.delete(route('journals.destroy', id), {
@@ -397,6 +463,8 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     };
 
     // Schedule actions
+    const scheduleCsvForm = useForm({ class_id: null, csv_file: null });
+    
     const handleScheduleSubmit = (e) => {
         e.preventDefault();
         scheduleForm.class_id = currentClassId;
@@ -416,7 +484,30 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         });
     };
 
-    // Piket Action
+    const handleScheduleCsvImport = (e) => {
+        e.preventDefault();
+        scheduleCsvForm.class_id = currentClassId;
+        scheduleCsvForm.post(route('schedules.import_csv'), {
+            onSuccess: () => {
+                scheduleCsvForm.reset();
+                showToast('Import jadwal dari CSV berhasil!');
+            },
+            onError: () => showToast('Gagal memproses file CSV jadwal', 'error')
+        });
+    };
+
+    const downloadJadwalCsvTemplate = () => {
+        const csvContent = "data:text/csv;charset=utf-8,Hari,Mata Pelajaran,Jam Mulai,Jam Selesai\nSenin,Matematika,07:30,08:40\nSenin,Pendidikan Agama,08:40,09:50\nSelasa,Bahasa Indonesia,07:30,08:40\nSelasa,IPAS,08:40,09:50\nRabu,Seni Budaya,07:30,08:40\nKamis,Bahasa Inggris,07:30,08:40\nJumat,PJOK,07:30,08:40\nSabtu,Pancasila,07:30,08:40";
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", `Template_Jadwal_Pelajaran_${activeClass?.name || 'Kelas'}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    // Piket Action & Auto Generator
     const handlePiketSave = (hari, studentIds) => {
         router.post(route('piket.save'), {
             class_id: currentClassId,
@@ -424,6 +515,33 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
             siswa_ids: studentIds
         }, {
             onSuccess: () => showToast(`Daftar Piket ${hari} berhasil disimpan`)
+        });
+    };
+
+    const handleAutoPiketGenerator = () => {
+        if (!activeClass || activeClass.siswa.length === 0) {
+            showToast('Belum ada siswa terdaftar di kelas ini', 'error');
+            return;
+        }
+        triggerConfirm('Bagi Rata Piket Otomatis?', 'Seluruh siswa di kelas ini akan dibagi secara merata untuk piket hari Senin sampai Sabtu. Lanjutkan?', () => {
+            const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+            const students = [...activeClass.siswa];
+            for (let i = students.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [students[i], students[j]] = [students[j], students[i]];
+            }
+            
+            const piketData = {};
+            days.forEach((day, index) => {
+                piketData[day] = students.filter((_, idx) => idx % days.length === index).map(s => s.id);
+            });
+
+            router.post(route('piket.save_all'), {
+                class_id: currentClassId,
+                piket_data: piketData
+            }, {
+                onSuccess: () => showToast('Jadwal piket berhasil dibagi rata secara otomatis!')
+            });
         });
     };
 
@@ -486,15 +604,6 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         triggerConfirm('Hapus Catatan?', 'Yakin ingin menghapus riwayat peminjaman buku ini?', () => {
             router.delete(route('loans.destroy', id), {
                 onSuccess: () => showToast('Catatan peminjaman dihapus')
-            });
-        });
-    };
-
-    // Reset Class Data Actions
-    const handleResetClassData = () => {
-        triggerConfirm('Reset Seluruh Data Kelas?', 'Seluruh data absensi, nilai, piket, jurnal, inventaris, dan pelanggaran untuk kelas aktif akan diisi kosong. Aksi ini tidak dapat dibatalkan. Lanjutkan?', () => {
-            router.post(route('classes.reset_data'), { class_id: currentClassId }, {
-                onSuccess: () => showToast('Data kelas berhasil dibersihkan')
             });
         });
     };
@@ -1614,110 +1723,389 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
             case 'jurnalGuru':
                 return (
                     <div className="space-y-6">
-                        {/* Add / Edit Journal form */}
-                        <form onSubmit={handleJournalSubmit} className="rounded-3xl p-5 glass-item shadow-sm space-y-4">
-                            <h3 className="font-bold text-lg flex items-center gap-2"><i className="fas fa-calendar-alt text-blue-500"></i>{journalForm.id ? 'Edit Catatan Jurnal Mengajar' : 'Catat Jurnal Mengajar Harian'}</h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-xs font-semibold mb-1 opacity-80">Tanggal Mengajar</label>
-                                    <input 
-                                        type="date" 
-                                        value={journalForm.tanggal} 
-                                        onChange={(e) => journalForm.setData('tanggal', e.target.value)} 
-                                        className="w-full p-3 rounded-xl glass-input font-bold" 
-                                        required
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-semibold mb-1 opacity-80">Mata Pelajaran</label>
-                                    <select 
-                                        value={journalForm.mapel} 
-                                        onChange={(e) => journalForm.setData('mapel', e.target.value)} 
-                                        className="w-full p-3 rounded-xl glass-input font-bold"
-                                    >
-                                        <option value="">Pilih Mata Pelajaran</option>
-                                        {activeClass.mapel.map(m => (
-                                            <option key={m.id} value={m.name}>{m.name}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="md:col-span-2">
-                                    <label className="block text-xs font-semibold mb-1 opacity-80">Uraian / Ringkasan Materi Pembelajaran</label>
-                                    <textarea 
-                                        value={journalForm.materi} 
-                                        onChange={(e) => journalForm.setData('materi', e.target.value)} 
-                                        className="w-full p-3 rounded-xl glass-input font-medium" 
-                                        rows="3"
-                                        placeholder="Tulis ringkasan materi ajar hari ini..."
-                                        required
-                                    />
-                                </div>
-                            </div>
-                            <div className="flex justify-end gap-2">
-                                {journalForm.id && (
-                                    <button 
-                                        type="button" 
-                                        onClick={() => journalForm.reset()} 
-                                        className="px-5 py-3 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-xs transition"
-                                    >
-                                        Batal
-                                    </button>
-                                )}
-                                <button type="submit" className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition">
-                                    <i className="fas fa-paper-plane mr-1.5"></i> {journalForm.id ? 'Perbarui Jurnal' : 'Posting Jurnal'}
-                                </button>
-                            </div>
-                        </form>
+                        {/* Subtabs Navigation for Jurnal, Jadwal Pelajaran, Jadwal Piket */}
+                        <div className="grid grid-cols-3 gap-2 border-b border-slate-200 dark:border-white/10 pb-3">
+                            <button 
+                                onClick={() => setJurnalSubTab('jurnal')} 
+                                className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${jurnalSubTab === 'jurnal' ? 'bg-blue-600 text-white shadow' : 'glass-btn text-blue-600 dark:text-blue-400 hover:bg-blue-600/10'}`}
+                            >
+                                <i className="fas fa-book-open"></i>
+                                <span className="hidden sm:inline">Jurnal Mengajar</span>
+                                <span className="sm:hidden">Jurnal</span>
+                            </button>
+                            <button 
+                                onClick={() => setJurnalSubTab('jadwal')} 
+                                className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${jurnalSubTab === 'jadwal' ? 'bg-indigo-600 text-white shadow' : 'glass-btn text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600/10'}`}
+                            >
+                                <i className="fas fa-calendar-alt"></i>
+                                <span className="hidden sm:inline">Jadwal Pelajaran</span>
+                                <span className="sm:hidden">Jadwal</span>
+                            </button>
+                            <button 
+                                onClick={() => setJurnalSubTab('piket')} 
+                                className={`py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${jurnalSubTab === 'piket' ? 'bg-teal-600 text-white shadow' : 'glass-btn text-teal-600 dark:text-teal-400 hover:bg-teal-600/10'}`}
+                            >
+                                <i className="fas fa-broom"></i>
+                                <span className="hidden sm:inline">Jadwal Piket</span>
+                                <span className="sm:hidden">Piket</span>
+                            </button>
+                        </div>
 
-                        {/* Recent Journals List */}
-                        <div className="glass-item rounded-3xl p-6 shadow-sm">
-                            <h3 className="font-orbitron font-bold text-lg mb-4 flex items-center gap-2"><i className="fas fa-history text-blue-500"></i>Riwayat Posting Jurnal</h3>
-                            {activeClass.jurnal.length === 0 ? (
-                                <p className="opacity-50 text-center py-6 font-bold text-sm">Belum ada jurnal terposting.</p>
-                            ) : (
-                                <div className="space-y-4">
-                                    {activeClass.jurnal.map(j => (
-                                        <div key={j.id} className="p-4 bg-black/5 dark:bg-white/5 border border-white/10 rounded-2xl flex flex-col md:flex-row gap-4 items-start md:items-center justify-between shadow-sm">
-                                            <div className="flex-1">
-                                                <div className="flex flex-wrap items-center gap-2 mb-2 text-[10px] font-bold uppercase tracking-wider opacity-85">
-                                                    <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-lg shadow-sm">
-                                                        <i className="fas fa-calendar mr-1"></i> {j.tanggal}
-                                                    </span>
-                                                    {j.mapel && (
-                                                        <span className="bg-black/10 dark:bg-white/10 border border-white/10 px-2 py-0.5 rounded-lg">
-                                                            <i className="fas fa-book mr-1"></i> {j.mapel}
-                                                        </span>
-                                                    )}
+                        {/* SUBTAB 1: JURNAL MENGAJAR */}
+                        {jurnalSubTab === 'jurnal' && (
+                            <div className="space-y-6 animate-fadeIn">
+                                {/* Form Jurnal */}
+                                <form id="formJurnal" onSubmit={handleJournalSubmit} className="rounded-3xl p-5 glass-item shadow-sm space-y-4 border border-blue-500/30">
+                                    <h3 className="font-bold text-base md:text-lg flex items-center gap-2 text-slate-800 dark:text-slate-100">
+                                        <i className="fas fa-calendar-alt text-blue-500"></i>
+                                        {journalForm.id ? 'Edit Catatan Jurnal Mengajar' : 'Catat Jurnal Mengajar Harian'}
+                                    </h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-xs font-bold mb-1 opacity-80">Tanggal Mengajar</label>
+                                            <input 
+                                                type="date" 
+                                                value={journalForm.tanggal} 
+                                                onChange={(e) => journalForm.setData('tanggal', e.target.value)} 
+                                                className="w-full p-3 rounded-xl glass-input font-bold" 
+                                                required
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold mb-1 opacity-80">Mata Pelajaran</label>
+                                            <select 
+                                                value={journalForm.mapel} 
+                                                onChange={(e) => journalForm.setData('mapel', e.target.value)} 
+                                                className="w-full p-3 rounded-xl glass-input font-bold"
+                                                required
+                                            >
+                                                <option value="">Pilih Mata Pelajaran</option>
+                                                {activeClass.mapel.map(m => (
+                                                    <option key={m.id} value={m.name}>{m.name}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="block text-xs font-bold mb-1 opacity-80">Uraian / Ringkasan Materi Pembelajaran</label>
+                                            <textarea 
+                                                value={journalForm.materi} 
+                                                onChange={(e) => journalForm.setData('materi', e.target.value)} 
+                                                className="w-full p-3 rounded-xl glass-input font-medium" 
+                                                rows="3"
+                                                placeholder="Tulis ringkasan materi ajar hari ini..."
+                                                required
+                                            />
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                            <label className="block text-xs font-bold mb-1 opacity-80 flex items-center justify-between">
+                                                <span><i className="fas fa-link text-blue-500 mr-1"></i> Link Rencana Pembelajaran (RPP / Modul Ajar)</span>
+                                                <span className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold">(Opsional - Google Drive / Canva / Cloud)</span>
+                                            </label>
+                                            <input 
+                                                type="url" 
+                                                value={journalForm.link_rpp || ''} 
+                                                onChange={(e) => journalForm.setData('link_rpp', e.target.value)} 
+                                                className="w-full p-3 rounded-xl glass-input text-xs font-semibold" 
+                                                placeholder="https://drive.google.com/file/d/... (Tempelkan tautan RPP/Modul Ajar di sini)"
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-end gap-2">
+                                        {journalForm.id && (
+                                            <button 
+                                                type="button" 
+                                                onClick={() => journalForm.reset()} 
+                                                className="px-5 py-3 rounded-xl font-bold bg-white/10 hover:bg-white/20 text-xs transition"
+                                            >
+                                                Batal
+                                            </button>
+                                        )}
+                                        <button type="submit" className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                                            <i className="fas fa-paper-plane"></i> {journalForm.id ? 'Perbarui Jurnal' : 'Posting Jurnal'}
+                                        </button>
+                                    </div>
+                                </form>
+
+                                {/* Riwayat Jurnal */}
+                                <div className="glass-item rounded-3xl p-5 md:p-6 shadow-sm">
+                                    <h3 className="font-orbitron font-bold text-base md:text-lg mb-4 flex items-center gap-2"><i className="fas fa-history text-blue-500"></i>Riwayat Posting Jurnal</h3>
+                                    {activeClass.jurnal.length === 0 ? (
+                                        <p className="opacity-50 text-center py-6 font-bold text-sm">Belum ada jurnal terposting.</p>
+                                    ) : (
+                                        <div className="space-y-4">
+                                            {activeClass.jurnal.map(j => (
+                                                <div key={j.id} className="p-4 bg-black/5 dark:bg-white/5 border border-white/10 rounded-2xl flex flex-col md:flex-row gap-4 items-start md:items-center justify-between shadow-sm">
+                                                    <div className="flex-1 space-y-2">
+                                                        <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider opacity-85">
+                                                            <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-lg shadow-sm">
+                                                                <i className="fas fa-calendar mr-1"></i> {j.tanggal}
+                                                            </span>
+                                                            {j.mapel && (
+                                                                <span className="bg-black/10 dark:bg-white/10 border border-white/10 px-2 py-0.5 rounded-lg">
+                                                                    <i className="fas fa-book mr-1"></i> {j.mapel}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-sm font-semibold opacity-95">{j.materi}</p>
+                                                        {j.link_rpp && (
+                                                            <div>
+                                                                <a 
+                                                                    href={j.link_rpp} 
+                                                                    target="_blank" 
+                                                                    rel="noopener noreferrer"
+                                                                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-500/15 text-blue-700 dark:text-blue-400 hover:bg-blue-600 hover:text-white border border-blue-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                                                                    title="Buka Tautan RPP / Modul Ajar"
+                                                                >
+                                                                    <i className="fas fa-external-link-alt"></i> Buka Link RPP / Modul Ajar
+                                                                </a>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex gap-2 justify-end w-full md:w-auto mt-2 md:mt-0 shrink-0">
+                                                        <button 
+                                                            type="button"
+                                                            onClick={() => handleEditJournal(j)}
+                                                            className="w-8 h-8 rounded-full bg-blue-500/10 text-blue-500 flex items-center justify-center hover:bg-blue-600 hover:text-white transition cursor-pointer"
+                                                            title="Edit Catatan Jurnal Ini"
+                                                        >
+                                                            <i className="fas fa-pen text-xs"></i>
+                                                        </button>
+                                                        <button 
+                                                            onClick={() => handleDeleteJournal(j.id)}
+                                                            className="w-8 h-8 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center hover:bg-red-600 hover:text-white transition cursor-pointer"
+                                                        >
+                                                            <i className="fas fa-trash text-xs"></i>
+                                                        </button>
+                                                    </div>
                                                 </div>
-                                                <p className="text-sm font-semibold opacity-95">{j.materi}</p>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* SUBTAB 2: JADWAL PELAJARAN MINGGUAN */}
+                        {jurnalSubTab === 'jadwal' && (
+                            <div className="space-y-6 animate-fadeIn">
+                                {/* CARD IMPORT CSV DARI KURIKULUM & MANUAL FORM */}
+                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                                    {/* FORM MANUAL */}
+                                    <form onSubmit={handleScheduleSubmit} className="lg:col-span-2 rounded-3xl p-5 glass-item shadow-sm space-y-4 border border-indigo-500/30">
+                                        <h3 className="font-bold text-base flex items-center gap-2 text-indigo-600 dark:text-indigo-400">
+                                            <i className="fas fa-plus-circle"></i> Input Jadwal Pelajaran Manual
+                                        </h3>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-bold">
+                                            <div>
+                                                <label className="block mb-1 opacity-80">Hari</label>
+                                                <select 
+                                                    value={scheduleForm.hari} 
+                                                    onChange={(e) => scheduleForm.setData('hari', e.target.value)} 
+                                                    className="w-full p-2.5 rounded-xl glass-input font-bold"
+                                                    required
+                                                >
+                                                    {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map(h => (
+                                                        <option key={h} value={h}>{h}</option>
+                                                    ))}
+                                                </select>
                                             </div>
-                                            <div className="flex gap-2 justify-end w-full md:w-auto mt-2 md:mt-0 shrink-0">
-                                                <button 
-                                                    onClick={() => {
-                                                        journalForm.setData({
-                                                            id: j.id,
-                                                            class_id: currentClassId,
-                                                            tanggal: j.tanggal,
-                                                            mapel: j.mapel || '',
-                                                            materi: j.materi
-                                                        });
-                                                    }}
-                                                    className="w-8 h-8 rounded-full bg-blue-500/10 text-blue-500 flex items-center justify-center hover:bg-blue-600 hover:text-white transition"
+                                            <div>
+                                                <label className="block mb-1 opacity-80">Mata Pelajaran</label>
+                                                <select 
+                                                    value={scheduleForm.mapel} 
+                                                    onChange={(e) => scheduleForm.setData('mapel', e.target.value)} 
+                                                    className="w-full p-2.5 rounded-xl glass-input font-bold"
+                                                    required
                                                 >
-                                                    <i className="fas fa-pen text-xs"></i>
-                                                </button>
-                                                <button 
-                                                    onClick={() => handleDeleteJournal(j.id)}
-                                                    className="w-8 h-8 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center hover:bg-red-600 hover:text-white transition"
-                                                >
-                                                    <i className="fas fa-trash text-xs"></i>
-                                                </button>
+                                                    <option value="">Pilih Mapel</option>
+                                                    {activeClass.mapel.map(m => (
+                                                        <option key={m.id} value={m.name}>{m.name}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block mb-1 opacity-80">Jam Mulai</label>
+                                                <input 
+                                                    type="time" 
+                                                    value={scheduleForm.jamMulai} 
+                                                    onChange={(e) => scheduleForm.setData('jamMulai', e.target.value)} 
+                                                    className="w-full p-2.5 rounded-xl glass-input font-bold" 
+                                                    required
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block mb-1 opacity-80">Jam Selesai</label>
+                                                <input 
+                                                    type="time" 
+                                                    value={scheduleForm.jamSelesai} 
+                                                    onChange={(e) => scheduleForm.setData('jamSelesai', e.target.value)} 
+                                                    className="w-full p-2.5 rounded-xl glass-input font-bold" 
+                                                    required
+                                                />
                                             </div>
                                         </div>
-                                    ))}
+                                        <div className="flex justify-end">
+                                            <button type="submit" className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-md transition flex items-center gap-1.5 cursor-pointer">
+                                                <i className="fas fa-plus"></i> Tambah ke Jadwal
+                                            </button>
+                                        </div>
+                                    </form>
+
+                                    {/* FORM IMPORT CSV DARI KURIKULUM */}
+                                    <form onSubmit={handleScheduleCsvImport} className="rounded-3xl p-5 glass-item shadow-sm space-y-3 border border-blue-500/30 flex flex-col justify-between">
+                                        <div>
+                                            <h3 className="font-bold text-base flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                                                <i className="fas fa-file-csv text-blue-500"></i> Import CSV dari Kurikulum
+                                            </h3>
+                                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mt-1">
+                                                Sudah punya jadwal dari Kurikulum? Upload file CSV untuk memasukkan jadwal sekaligus.
+                                            </p>
+                                        </div>
+
+                                        <div className="space-y-2">
+                                            <button 
+                                                type="button" 
+                                                onClick={downloadJadwalCsvTemplate}
+                                                className="w-full py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 font-bold rounded-xl text-xs border border-blue-500/30 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                                            >
+                                                <i className="fas fa-file-download"></i> Unduh Format Template CSV
+                                            </button>
+
+                                            <div>
+                                                <label className="block mb-1 text-[11px] font-bold opacity-80">Pilih File CSV (.csv)</label>
+                                                <input 
+                                                    type="file" 
+                                                    accept=".csv,.txt"
+                                                    onChange={(e) => scheduleCsvForm.setData('csv_file', e.target.files[0])}
+                                                    className="w-full p-2 rounded-xl glass-input text-xs"
+                                                    required
+                                                />
+                                            </div>
+
+                                            <button 
+                                                type="submit" 
+                                                disabled={scheduleCsvForm.processing}
+                                                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+                                            >
+                                                <i className="fas fa-cloud-upload-alt"></i> Upload & Import CSV
+                                            </button>
+                                        </div>
+                                    </form>
                                 </div>
-                            )}
-                        </div>
+
+                                {/* Matriks Jadwal Mingguan */}
+                                <div className="space-y-4">
+                                    <h3 className="font-orbitron font-bold text-base md:text-lg flex items-center gap-2">
+                                        <i className="fas fa-calendar-week text-indigo-500"></i> Jadwal Pelajaran Kelas {activeClass.name}
+                                    </h3>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                        {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map(hari => {
+                                            const daySchedules = activeClass.jadwal ? activeClass.jadwal.filter(j => j.hari === hari) : [];
+                                            return (
+                                                <div key={hari} className="glass-item rounded-3xl p-4 border border-slate-200/80 dark:border-white/10 space-y-3">
+                                                    <div className="font-extrabold text-sm uppercase tracking-wider text-indigo-600 dark:text-indigo-400 pb-2 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+                                                        <span>{hari}</span>
+                                                        <span className="text-[10px] bg-indigo-500/10 px-2 py-0.5 rounded-full font-bold">{daySchedules.length} Mapel</span>
+                                                    </div>
+
+                                                    {daySchedules.length === 0 ? (
+                                                        <p className="text-xs opacity-50 italic py-4 text-center">Belum ada jadwal.</p>
+                                                    ) : (
+                                                        <div className="space-y-2">
+                                                            {daySchedules.map(sc => (
+                                                                <div key={sc.id} className="p-2.5 bg-black/5 dark:bg-white/5 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                                                                    <div>
+                                                                        <div className="font-bold text-slate-800 dark:text-slate-200">{sc.mapel}</div>
+                                                                        <div className="text-[10px] opacity-75 text-indigo-500 font-bold">
+                                                                            <i className="far fa-clock mr-1"></i>{sc.jamMulai} - {sc.jamSelesai}
+                                                                        </div>
+                                                                    </div>
+                                                                    <button 
+                                                                        onClick={() => handleDeleteSchedule(sc.id)} 
+                                                                        className="w-7 h-7 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center hover:bg-red-600 hover:text-white transition cursor-pointer"
+                                                                        title="Hapus"
+                                                                    >
+                                                                        <i className="fas fa-trash text-[10px]"></i>
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* SUBTAB 3: JADWAL PIKET KELAS */}
+                        {jurnalSubTab === 'piket' && (
+                            <div className="space-y-6 animate-fadeIn">
+                                <div className="glass-item rounded-3xl p-5 md:p-6 space-y-4">
+                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-white/10">
+                                        <div>
+                                            <h3 className="font-orbitron font-bold text-base md:text-lg flex items-center gap-2 text-teal-600 dark:text-teal-400">
+                                                <i className="fas fa-broom"></i> Kelola Jadwal Piket Kebersihan Kelas
+                                            </h3>
+                                            <p className="text-xs text-slate-600 dark:text-slate-400">
+                                                Centang nama siswa pada hari piket yang diinginkan, atau gunakan tombol pembagian otomatis.
+                                            </p>
+                                        </div>
+
+                                        <button 
+                                            type="button" 
+                                            onClick={handleAutoPiketGenerator}
+                                            className="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl text-xs shadow-md transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                                        >
+                                            <i className="fas fa-magic"></i> Bagi Rata Piket Otomatis
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                         {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map(hari => {
+                                            const currentPiketIds = (activeClass.jadwalPiket && activeClass.jadwalPiket[hari]) ? activeClass.jadwalPiket[hari].map(String) : [];
+                                            return (
+                                                <div key={hari} className="p-4 bg-slate-100/70 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-2xl space-y-3">
+                                                    <div className="font-extrabold text-sm text-teal-600 dark:text-teal-400 pb-2 border-b border-slate-200 dark:border-white/10 flex justify-between items-center">
+                                                        <span>Hari {hari}</span>
+                                                        <span className="text-[10px] bg-teal-500/15 text-teal-700 dark:text-teal-300 px-2 py-0.5 rounded-full font-bold">{currentPiketIds.length} Siswa</span>
+                                                    </div>
+
+                                                    <div className="max-h-48 overflow-y-auto pr-1 hide-scrollbar space-y-1">
+                                                        {activeClass.siswa.map(s => {
+                                                            const sIdStr = String(s.id);
+                                                            const isChecked = currentPiketIds.includes(sIdStr);
+                                                            const studentDisplayName = s.nama || s.name || `Siswa #${s.id}`;
+                                                            return (
+                                                                <label key={s.id} className={`flex items-center gap-2.5 p-2 rounded-xl text-xs cursor-pointer transition ${isChecked ? 'bg-teal-500/20 border border-teal-500/30 text-teal-900 dark:text-teal-200 font-bold' : 'hover:bg-black/5 dark:hover:bg-white/5 text-slate-700 dark:text-slate-200 opacity-90'}`}>
+                                                                    <input 
+                                                                        type="checkbox" 
+                                                                        checked={isChecked}
+                                                                        onChange={(e) => {
+                                                                            let updated;
+                                                                            if (e.target.checked) {
+                                                                                updated = [...currentPiketIds, sIdStr];
+                                                                            } else {
+                                                                                updated = currentPiketIds.filter(id => String(id) !== sIdStr);
+                                                                            }
+                                                                            handlePiketSave(hari, updated);
+                                                                        }}
+                                                                        className="rounded border-teal-500 text-teal-600 focus:ring-teal-500 w-4 h-4 cursor-pointer"
+                                                                    />
+                                                                    <span className="truncate">{studentDisplayName}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                     </div>
                 );
 
@@ -1752,31 +2140,124 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
             case 'manajemen':
                 return (
-                    <div className="glass-item rounded-3xl p-6 shadow-sm space-y-6">
-                        <h3 className="font-orbitron font-bold text-lg flex items-center gap-2"><i className="fas fa-cogs text-blue-500"></i>Pengaturan dan Pembersihan Data</h3>
-                        <p className="text-sm opacity-80 leading-relaxed">
-                            Area ini berisi kontrol penting untuk mengelola database kelas dan pemulihan sistem jika diperlukan. Mohon berhati-hati sebelum melakukan factory reset.
-                        </p>
-                        
-                        <div className="border-t border-gray-500/20 pt-4 flex flex-col sm:flex-row gap-3">
-                            <button 
-                                onClick={handleResetClassData} 
-                                className="px-6 py-3 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition"
-                            >
-                                <i className="fas fa-undo"></i> Reset Semua Data Kelas Aktif
-                            </button>
+                    <div className="space-y-6">
+                        {/* BACKUP & RESTORASI SEMESTER */}
+                        <div className="glass-item rounded-3xl p-6 shadow-sm space-y-4 border border-blue-500/30">
+                            <h3 className="font-orbitron font-extrabold text-lg flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                                <i className="fas fa-boxes text-blue-500"></i> Backup & Tarik Data Semester
+                            </h3>
+                            <p className="text-xs md:text-sm text-slate-700 dark:text-slate-300 leading-relaxed font-medium">
+                                Fitur ini digunakan untuk <strong>pengarsipan pergantian semester & pemulihan data kelas</strong>. Anda dapat mengunduh backup file JSON data kelas saat ini, serta menarik data siswa & mapel dari semester sebelumnya untuk digunakan di semester/kelas baru!
+                            </p>
                             
-                            <button 
-                                onClick={() => {
-                                    triggerConfirm('Factory Reset Akun?', 'Seluruh kelas, siswa, nilai, inventaris, dan absensi di akun Anda akan terhapus total. Ini akan mengosongkan database Anda sepenuhnya. Lanjutkan?', () => {
-                                        // Trigger complete data refresh via route or reload
-                                        showToast('Fungsi ini membutuhkan pembersihan global. Hubungi admin.', 'error');
-                                    });
-                                }} 
-                                className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition"
-                            >
-                                <i className="fas fa-trash-alt"></i> Reset Total Database Akun
-                            </button>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                                {/* CARD 1: UNDUH BACKUP */}
+                                <div className="p-4 bg-blue-500/10 rounded-2xl border border-blue-500/20 space-y-3 flex flex-col justify-between">
+                                    <div>
+                                        <div className="flex items-center justify-between mb-1">
+                                            <div className="font-extrabold text-sm text-blue-700 dark:text-blue-300 flex items-center gap-2">
+                                                <i className="fas fa-download"></i> 1. Unduh Backup Data Semester
+                                            </div>
+                                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                                                {userRole === 'guru_kelas' ? 'Guru Kelas' : 'Guru Mapel'}
+                                            </span>
+                                        </div>
+                                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-3">
+                                            {userRole === 'guru_kelas' 
+                                                ? <span>Sebagai <strong>Guru Kelas</strong>, Anda dapat mengunduh backup lengkap seluruh data administrasi kelas binaan Anda (<strong>{activeClass?.name}</strong>).</span>
+                                                : <span>Sebagai <strong>Guru Mapel</strong>, Anda dapat mengunduh backup 1 kelas maupun seluruh kelas yang Anda ajar sekaligus.</span>
+                                            }
+                                        </p>
+                                    </div>
+                                    <div className="space-y-2">
+                                        <form action={route('classes.backup')} method="POST">
+                                            <input type="hidden" name="_token" value={document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''} />
+                                            <input type="hidden" name="class_id" value={currentClassId} />
+                                            <button 
+                                                type="submit" 
+                                                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                                            >
+                                                <i className="fas fa-file-download"></i> Unduh Backup Kelas Ini ({activeClass?.name})
+                                            </button>
+                                        </form>
+
+                                        {userRole !== 'guru_kelas' && (
+                                            <form action={route('classes.backup_all')} method="POST">
+                                                <input type="hidden" name="_token" value={document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''} />
+                                                <button 
+                                                    type="submit" 
+                                                    className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                                                >
+                                                    <i className="fas fa-database"></i> Unduh Backup SELURUH KELAS (Global)
+                                                </button>
+                                            </form>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* CARD 2: TARIK / IMPOR DATA SEMESTER SEBELUMNYA */}
+                                <form onSubmit={handleBackupRestoreSubmit} className="p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/20 space-y-3">
+                                    <div>
+                                        <div className="font-extrabold text-sm text-emerald-700 dark:text-emerald-300 flex items-center gap-2 mb-1">
+                                            <i className="fas fa-upload"></i> 2. Tarik / Impor Data Semester
+                                        </div>
+                                        <p className="text-xs text-slate-600 dark:text-slate-400 mb-2 leading-relaxed">
+                                            Upload file backup JSON untuk me-restore atau menarik data ke kelas aktif saat ini (<strong>{activeClass?.name}</strong>).
+                                        </p>
+                                    </div>
+
+                                    <div className="space-y-2 text-xs">
+                                        <div>
+                                            <label className="block mb-1 font-bold text-slate-700 dark:text-slate-300">Pilih File Backup (.json)</label>
+                                            <input 
+                                                type="file" 
+                                                accept=".json,.txt"
+                                                onChange={(e) => setRestoreFile(e.target.files[0])}
+                                                className="w-full p-2 rounded-xl glass-input text-xs"
+                                                required
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block mb-1 font-bold text-slate-700 dark:text-slate-300">Modus Impor / Tarik Data</label>
+                                            <select 
+                                                value={restoreMode} 
+                                                onChange={(e) => setRestoreMode(e.target.value)} 
+                                                className="w-full p-2 rounded-xl glass-input text-xs font-bold"
+                                            >
+                                                <option value="students_only">Tarik Daftar Siswa & Mapel Saja (Pergantian Semester Baru)</option>
+                                                <option value="full_restore">Restorasi Seluruh Data (Siswa, Absen, Jurnal, Nilai, dll)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <button 
+                                        type="submit" 
+                                        disabled={isRestoring}
+                                        className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                                    >
+                                        <i className="fas fa-cloud-upload-alt"></i> {isRestoring ? 'Memproses Data...' : 'Proses Tarik / Impor Data'}
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        {/* RESET OPERASIONAL DATA */}
+                        <div className="glass-item rounded-3xl p-6 shadow-sm space-y-4 border border-amber-500/20">
+                            <h3 className="font-orbitron font-bold text-lg flex items-center gap-2 text-amber-600 dark:text-amber-400">
+                                <i className="fas fa-exclamation-triangle"></i> Pembersihan & Reset Data Operasional
+                            </h3>
+                            <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
+                                Mereset data operasional harian (absensi, jurnal, jadwal, inventaris, nilai) pada kelas aktif tanpa menghapus daftar siswa & mata pelajaran.
+                            </p>
+                            
+                            <div className="border-t border-slate-200 dark:border-gray-500/20 pt-4 flex flex-col sm:flex-row gap-3">
+                                <button 
+                                    onClick={handleResetClassData} 
+                                    className="px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                                >
+                                    <i className="fas fa-undo"></i> Reset Semua Data Operasional Kelas
+                                </button>
+                            </div>
                         </div>
                     </div>
                 );
@@ -1807,7 +2288,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     >
                                         <option value="">-- Pilih Siswa --</option>
                                         {activeClass.siswa.map(s => (
-                                            <option key={s.id} value={s.id}>{s.name}</option>
+                                            <option key={s.id} value={s.id}>{s.nama || s.name}</option>
                                         ))}
                                     </select>
                                 </div>
@@ -1873,7 +2354,8 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <p className="opacity-50 text-center py-6 font-bold text-sm">Tidak ada riwayat pelanggaran tercatat.</p>
                             ) : (
                                 activeClass.pelanggaranSiswa.map(p => {
-                                    const stName = activeClass.siswa.find(s => s.id === p.siswaId)?.name || 'Siswa';
+                                    const stObj = activeClass.siswa.find(s => String(s.id) === String(p.siswaId));
+                                    const stName = stObj ? (stObj.nama || stObj.name) : 'Siswa';
                                     return (
                                         <div key={p.id} className="p-4 bg-black/5 dark:bg-white/5 border-l-4 border-orange-500 rounded-2xl flex flex-col md:flex-row gap-4 items-start justify-between shadow-sm">
                                             <div className="flex-1">
@@ -2060,7 +2542,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     >
                                         <option value="">-- Pilih Siswa --</option>
                                         {activeClass.siswa.map(s => (
-                                            <option key={s.id} value={s.id}>{s.name}</option>
+                                            <option key={s.id} value={s.id}>{s.nama || s.name}</option>
                                         ))}
                                     </select>
                                 </div>
@@ -2123,7 +2605,8 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <p className="opacity-50 text-center py-6 font-bold text-sm">Tidak ada riwayat peminjaman buku.</p>
                             ) : (
                                 activeClass.peminjamanBuku.map(l => {
-                                    const stName = activeClass.siswa.find(s => s.id === l.siswaId)?.name || 'Siswa';
+                                    const stObj = activeClass.siswa.find(s => String(s.id) === String(l.siswaId));
+                                    const stName = stObj ? (stObj.nama || stObj.name) : 'Siswa';
                                     return (
                                         <div key={l.id} className="p-4 bg-black/5 dark:bg-white/5 border-l-4 border-pink-500 rounded-2xl flex flex-col md:flex-row gap-4 items-start justify-between shadow-sm">
                                             <div className="flex-1 text-sm font-semibold">
@@ -2188,13 +2671,20 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
             <div id="app" className="min-h-full relative z-10 p-4 max-w-[1600px] mx-auto w-full flex-1 flex flex-col gap-4">
                 
                 {/* HEADER */}
-                <header id="header" className="rounded-3xl p-5 glass-panel flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-white/20">
+                <header id="header" className="rounded-3xl p-5 glass-panel flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-slate-200/80 dark:border-white/20">
                     <div className="flex items-center gap-4 w-full md:w-auto">
-                        <div className="profile-frame w-16 h-16 md:w-20 md:h-20 lg:w-24 lg:h-24 flex-shrink-0 shadow-lg cursor-pointer" onClick={() => toggleModal('profilePhoto', true)}>
+                        <button 
+                            onClick={() => setIsSidebarOpen(!isSidebarOpen)} 
+                            className="md:hidden p-2.5 rounded-xl glass-btn text-slate-700 dark:text-slate-200 hover:text-blue-500 transition"
+                            title="Toggle Menu Navigation"
+                        >
+                            <i className={`fas ${isSidebarOpen ? 'fa-times' : 'fa-bars'} text-lg`}></i>
+                        </button>
+                        <div className="profile-frame w-16 h-16 md:w-20 md:h-20 lg:w-24 lg:h-24 flex-shrink-0 shadow-lg cursor-pointer border-2 border-white dark:border-slate-700" onClick={() => toggleModal('profilePhoto', true)}>
                             {profileForm.foto || initialProfile.foto ? (
                                 <img src={initialProfile.foto} alt="Foto Profil" className="w-full h-full object-cover" />
                             ) : (
-                                <div className="w-full h-full flex items-center justify-center text-3xl text-gray-400 bg-white/20"><i className="fas fa-user"></i></div>
+                                <div className="w-full h-full flex items-center justify-center text-3xl text-slate-500 dark:text-gray-400 bg-slate-200/50 dark:bg-white/20"><i className="fas fa-user"></i></div>
                             )}
                             <div className="upload-overlay"><i className="fas fa-camera text-white text-xl"></i></div>
                         </div>
@@ -2202,13 +2692,13 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <h1 className="font-orbitron font-bold text-lg md:text-2xl lg:text-3xl rainbow-text mb-1 drop-shadow-md">
                                 {initialProfile.namaAplikasi?.toUpperCase() || 'ADMINISTRASI DIGITAL GURU'}
                             </h1>
-                            <div className="text-xs md:text-sm flex flex-wrap items-center gap-2 font-medium opacity-80 mb-1">
+                            <div className="text-xs md:text-sm flex flex-wrap items-center gap-2 font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                                 <span>{initialProfile.namaSekolah || 'Sekolah'}</span> • <span>{initialProfile.namaGuru} ({userRole === 'guru_kelas' ? 'Guru Kelas' : 'Guru Mapel'})</span>
                             </div>
                             <div className="flex flex-wrap items-center gap-3">
                                 <div className="digital-clock"><i className="far fa-clock text-xs mr-1"></i> {currentTime} <span className="opacity-50 mx-1.5">|</span> <span className="text-xs font-sans font-medium tracking-normal">{currentDate}</span></div>
                                 <div>
-                                    <span className="bg-blue-500/20 text-blue-600 dark:text-blue-400 px-3 py-1 rounded-xl text-xs font-bold border border-blue-500/30 whitespace-nowrap shadow-sm">
+                                    <span className="bg-blue-500/15 text-blue-700 dark:text-blue-400 px-3 py-1 rounded-xl text-xs font-bold border border-blue-500/30 whitespace-nowrap shadow-sm">
                                         <i className="fas fa-bookmark mr-1"></i> Sem. {activeSemester} • {initialProfile.tahunPelajaran}
                                     </span>
                                 </div>
@@ -2234,7 +2724,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     onChange={(e) => setIsDarkTheme(e.target.checked)}
                                     className="hidden"
                                 />
-                                <label htmlFor="checkbox" className="slider bg-white/20 border border-white/35 relative w-14 h-7 rounded-full cursor-pointer flex items-center justify-between p-1">
+                                <label htmlFor="checkbox" className="slider bg-slate-300 dark:bg-white/20 border border-slate-400 dark:border-white/35 relative w-14 h-7 rounded-full cursor-pointer flex items-center justify-between p-1">
                                     <span className="text-xs">☀️</span>
                                     <span className="text-xs">🌙</span>
                                     <div className={`absolute w-5 h-5 rounded-full bg-white transition-transform duration-300 ${isDarkTheme ? 'transform translate-x-7' : ''}`} />
@@ -2242,45 +2732,84 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             </div>
 
                             {/* Logout */}
-                            <button onClick={handleLogout} className="p-2.5 rounded-xl glass-btn text-red-500" title="Keluar Akun">
+                            <button onClick={handleLogout} className="p-2.5 rounded-xl glass-btn text-red-500 hover:text-red-600" title="Keluar Akun">
                                 <i className="fas fa-sign-out-alt"></i>
                             </button>
                         </div>
                     </div>
                 </header>
 
-                {/* NAVIGATION MENU */}
-                <nav id="navMenu" className="glass-panel overflow-x-auto rounded-3xl p-2.5 border border-white/20 hide-scrollbar scroll-smooth">
-                    <div className="flex gap-2 min-w-max">
-                        {[
-                            { id: 'dashboard', label: 'DASHBOARD', icon: 'fa-layer-group' },
-                            { id: 'absenHarian', label: 'ABSEN HARIAN', icon: 'fa-calendar-check' },
-                            { id: 'profileGuru', label: 'PROFIL GURU', icon: 'fa-user-circle' },
-                            { id: 'mataPelajaran', label: 'MAPEL', icon: 'fa-book-open' },
-                            { id: 'dataSiswa', label: 'DATA SISWA', icon: 'fa-user-graduate' },
-                            { id: 'nilaiSiswa', label: 'NILAI SISWA', icon: 'fa-star' },
-                            { id: 'absenSiswa', label: 'REKAP ABSEN', icon: 'fa-clipboard-list' },
-                            { id: 'cetakHasil', label: 'CETAK', icon: 'fa-print' },
-                            { id: 'jurnalGuru', label: 'JURNAL & JADWAL', icon: 'fa-calendar-alt' },
-                            { id: 'adminKelas', label: 'ADMINISTRASI KELAS', icon: 'fa-clipboard-check' },
-                            { id: 'manajemen', label: 'PENGATURAN', icon: 'fa-cog' },
-                        ].map(item => (
-                            <button
-                                key={item.id}
-                                onClick={() => setActiveTab(item.id)}
-                                className={`menu-item font-bold text-xs md:text-sm glass-btn flex items-center px-4 md:px-5 py-2.5 md:py-3 rounded-2xl transition-all duration-200 cursor-pointer select-none whitespace-nowrap justify-center ${activeTab === item.id ? 'bg-blue-600 text-white border-blue-600 shadow' : 'hover:bg-white/10'}`}
-                            >
-                                <i className={`fas ${item.icon} md:mr-2`}></i>
-                                <span className="hidden md:inline">{item.label}</span>
-                            </button>
-                        ))}
-                    </div>
-                </nav>
+                {/* BACKDROP OVERLAY FOR MOBILE SIDEBAR */}
+                {isSidebarOpen && (
+                    <div 
+                        onClick={() => setIsSidebarOpen(false)} 
+                        className="fixed inset-0 bg-black/60 z-40 md:hidden backdrop-blur-sm transition-opacity" 
+                        title="Tutup Menu Navigasi"
+                    />
+                )}
 
-                {/* CONTENT AREA */}
-                <main id="contentArea" className="w-full flex-1 rounded-3xl p-5 md:p-6 min-h-[60vh] glass-panel shadow-2xl relative border border-white/20">
-                    {renderActiveTabContent()}
-                </main>
+                {/* MAIN BODY FLEX LAYOUT: SIDEBAR + MAIN CONTENT */}
+                <div className="flex flex-col md:flex-row gap-4 flex-1 items-start w-full relative">
+                    
+                    {/* SIDEBAR NAVIGATION */}
+                    <aside 
+                        id="sidebarNav" 
+                        className={`fixed md:static top-0 left-0 h-full md:h-auto z-50 md:z-auto w-72 md:w-64 lg:w-72 glass-panel rounded-r-3xl md:rounded-3xl p-4 md:p-3 border border-slate-200/80 dark:border-white/20 flex-shrink-0 transition-all duration-300 shadow-2xl md:shadow-none overflow-y-auto ${isSidebarOpen ? 'translate-x-0 block' : '-translate-x-full md:translate-x-0 hidden md:block'}`}
+                    >
+                        <div className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 px-2 py-2 border-b border-slate-200 dark:border-white/10 mb-2 flex items-center justify-between">
+                            <span>MENU NAVIGASI</span>
+                            <button onClick={() => setIsSidebarOpen(false)} className="md:hidden text-slate-500 hover:text-red-500 p-1">
+                                <i className="fas fa-times text-base"></i>
+                            </button>
+                            <i className="fas fa-compass text-blue-500 hidden md:inline"></i>
+                        </div>
+                        <div className="flex flex-col gap-1.5 max-h-[calc(100vh-260px)] overflow-y-auto pr-1 hide-scrollbar">
+                            {[
+                                { id: 'dashboard', label: 'DASHBOARD', icon: 'fa-layer-group' },
+                                { id: 'absenHarian', label: 'ABSEN HARIAN', icon: 'fa-calendar-check' },
+                                { id: 'profileGuru', label: 'PROFIL GURU', icon: 'fa-user-circle' },
+                                { id: 'mataPelajaran', label: 'MAPEL', icon: 'fa-book-open' },
+                                { id: 'dataSiswa', label: 'DATA SISWA', icon: 'fa-user-graduate' },
+                                { id: 'nilaiSiswa', label: 'NILAI SISWA', icon: 'fa-star' },
+                                { id: 'absenSiswa', label: 'REKAP ABSEN', icon: 'fa-clipboard-list' },
+                                { id: 'cetakHasil', label: 'CETAK', icon: 'fa-print' },
+                                { id: 'jurnalGuru', label: 'JURNAL & JADWAL', icon: 'fa-calendar-alt' },
+                                { id: 'adminKelas', label: 'ADMINISTRASI KELAS', icon: 'fa-clipboard-check' },
+                                { id: 'manajemen', label: 'PENGATURAN', icon: 'fa-cog' },
+                            ].map(item => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => {
+                                        setActiveTab(item.id);
+                                        setIsSidebarOpen(false);
+                                    }}
+                                    className={`menu-item font-bold text-xs md:text-sm glass-btn flex items-center px-4 py-3 rounded-2xl transition-all duration-200 cursor-pointer select-none text-left w-full justify-start ${activeTab === item.id ? 'bg-blue-600 text-white border-blue-600 shadow-md transform translate-x-1' : 'hover:bg-slate-200/60 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'}`}
+                                >
+                                    <i className={`fas ${item.icon} w-6 text-center text-sm ${activeTab === item.id ? 'text-white' : 'text-blue-500'}`}></i>
+                                    <span className="ml-2.5 truncate">{item.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </aside>
+
+                    {/* CONTENT AREA */}
+                    <main id="contentArea" className="w-full flex-1 rounded-3xl p-5 md:p-6 min-h-[65vh] glass-panel shadow-2xl relative border border-slate-200/80 dark:border-white/20">
+                        {renderActiveTabContent()}
+                    </main>
+                </div>
+
+                {/* BOTTOMBAR / FOOTER */}
+                <footer id="bottomBar" className="rounded-2xl p-4 glass-panel border border-slate-200/80 dark:border-white/20 text-center flex flex-col md:flex-row items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 font-semibold shadow-sm mt-2">
+                    <div className="flex items-center gap-2">
+                        <i className="fas fa-shield-alt text-blue-500"></i>
+                        <span>© 2026 Aplikasi Administrasi Guru Digital. Hak Cipta Dilindungi.</span>
+                    </div>
+                    <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400 text-[11px]">
+                        <span>Tahun Pembuatan: <strong>2026</strong></span>
+                        <span>•</span>
+                        <span>Dibuat Oleh: <strong className="text-slate-800 dark:text-slate-200">Tim Pengembang Administrasi Guru</strong></span>
+                    </div>
+                </footer>
             </div>
 
             {/* ----------------------------------------------------

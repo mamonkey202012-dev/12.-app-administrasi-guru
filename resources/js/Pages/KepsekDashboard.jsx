@@ -445,6 +445,36 @@ export default function KepsekDashboard({ classes = [], teachers = [], pendingTe
                                                 </div>
                                                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{j.materi}</p>
                                                 <div className="text-xs text-slate-600 dark:text-slate-400 italic"><i className="fas fa-user mr-1"></i>Oleh: {j.teacher_name}</div>
+                                                {j.link_rpp ? (
+                                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                        <a 
+                                                            href={j.link_rpp} 
+                                                            target="_blank" 
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-500/15 text-blue-700 dark:text-blue-400 hover:bg-blue-600 hover:text-white border border-blue-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                                                            title="Buka Tautan RPP / Modul Ajar"
+                                                        >
+                                                            <i className="fas fa-external-link-alt text-[10px]"></i> Buka Link RPP / Modul Ajar
+                                                        </a>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                navigator.clipboard.writeText(j.link_rpp);
+                                                                showToast('Link RPP / Modul Ajar berhasil disalin!');
+                                                            }}
+                                                            className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-500/30 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                                                            title="Salin Tautan RPP"
+                                                        >
+                                                            <i className="fas fa-copy text-[10px]"></i> Salin Link
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <div className="pt-1">
+                                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 rounded-lg text-[11px] font-semibold opacity-80">
+                                                            <i className="fas fa-info-circle text-[10px]"></i> Link RPP Belum Diisi Guru
+                                                        </span>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                     ))
@@ -499,7 +529,7 @@ export default function KepsekDashboard({ classes = [], teachers = [], pendingTe
                                     <label className="block mb-1 font-bold">Tahun Pelajaran Sekolah</label>
                                     <input 
                                         type="text" 
-                                        value={profileForm.tahunPelajaran} 
+                                        value={profileForm.data.tahunPelajaran} 
                                         onChange={(e) => profileForm.setData('tahunPelajaran', e.target.value)} 
                                         className="w-full p-3 rounded-xl glass-input font-bold" 
                                     />
@@ -508,7 +538,7 @@ export default function KepsekDashboard({ classes = [], teachers = [], pendingTe
                                     <label className="block mb-1 font-bold">Nama Sekolah</label>
                                     <input 
                                         type="text" 
-                                        value={profileForm.namaSekolah} 
+                                        value={profileForm.data.namaSekolah} 
                                         onChange={(e) => profileForm.setData('namaSekolah', e.target.value)} 
                                         className="w-full p-3 rounded-xl glass-input font-bold" 
                                     />
@@ -517,7 +547,7 @@ export default function KepsekDashboard({ classes = [], teachers = [], pendingTe
                                     <label className="block mb-1 font-bold">Alamat Sekolah</label>
                                     <input 
                                         type="text" 
-                                        value={profileForm.alamat} 
+                                        value={profileForm.data.alamat} 
                                         onChange={(e) => profileForm.setData('alamat', e.target.value)} 
                                         className="w-full p-3 rounded-xl glass-input" 
                                     />
@@ -525,7 +555,7 @@ export default function KepsekDashboard({ classes = [], teachers = [], pendingTe
                                 <div className="md:col-span-2">
                                     <label className="block mb-1 font-bold">Visi Sekolah</label>
                                     <textarea 
-                                        value={profileForm.visiSekolah} 
+                                        value={profileForm.data.visiSekolah} 
                                         onChange={(e) => profileForm.setData('visiSekolah', e.target.value)} 
                                         className="w-full p-3 rounded-xl glass-input" 
                                         rows="3"
@@ -534,7 +564,7 @@ export default function KepsekDashboard({ classes = [], teachers = [], pendingTe
                                 <div className="md:col-span-2">
                                     <label className="block mb-1 font-bold">Misi Sekolah</label>
                                     <textarea 
-                                        value={profileForm.misiSekolah} 
+                                        value={profileForm.data.misiSekolah} 
                                         onChange={(e) => profileForm.setData('misiSekolah', e.target.value)} 
                                         className="w-full p-3 rounded-xl glass-input" 
                                         rows="3"

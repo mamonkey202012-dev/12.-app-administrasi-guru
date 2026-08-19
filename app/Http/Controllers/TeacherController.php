@@ -196,6 +196,7 @@ class TeacherController extends Controller
                 'absenSiswa' => $absenSiswa,
                 'rpp' => [], // Empty for now or mock data
                 'jurnal' => $jurnal,
+                'jadwal' => $jadwalPelajaran,
                 'jadwalPelajaran' => $jadwalPelajaran,
                 'jadwalPiket' => $jadwalPiket,
                 'pelanggaranSiswa' => $pelanggaranSiswa,
@@ -1096,20 +1097,35 @@ class TeacherController extends Controller
                             ]);
                             $siswaIdMapping[$s['id']] = $newSiswa->id;
                         } else {
+                            $existing->update([
+                                'name' => $s['name'],
+                                'jk' => $s['jk'] ?? $existing->jk,
+                                'agama' => $s['agama'] ?? $existing->agama,
+                                'tempat_lahir' => $s['tempat_lahir'] ?? $existing->tempat_lahir,
+                                'tanggal_lahir' => $s['tanggal_lahir'] ?? $existing->tanggal_lahir,
+                                'alamat' => $s['alamat'] ?? $existing->alamat,
+                                'nama_ayah' => $s['nama_ayah'] ?? $existing->nama_ayah,
+                                'nama_ibu' => $s['nama_ibu'] ?? $existing->nama_ibu,
+                                'hp_ortu' => $s['hp_ortu'] ?? $existing->hp_ortu,
+                            ]);
                             $siswaIdMapping[$s['id']] = $existing->id;
                         }
                     }
                 }
 
                 // Import Subjects (Mapel)
+                $mapelIdMapping = [];
                 if (isset($classPayload['mapels']) && is_array($classPayload['mapels'])) {
                     foreach ($classPayload['mapels'] as $m) {
-                        Mapel::firstOrCreate([
+                        $existingMapel = Mapel::firstOrCreate([
                             'class_id' => $classId,
                             'name' => $m['name'],
                         ], [
                             'user_id' => $userId,
                         ]);
+                        if (isset($m['id'])) {
+                            $mapelIdMapping[$m['id']] = $existingMapel->id;
+                        }
                     }
                 }
 
@@ -1120,11 +1136,11 @@ class TeacherController extends Controller
                         foreach ($classPayload['absensis'] as $a) {
                             $newSId = $siswaIdMapping[$a['siswa_id']] ?? null;
                             if ($newSId) {
-                                Absensi::firstOrCreate([
+                                Absensi::updateOrCreate([
                                     'siswa_id' => $newSId,
+                                    'user_id' => $userId,
                                     'tanggal' => $a['tanggal'],
                                 ], [
-                                    'user_id' => $userId,
                                     'status' => $a['status'],
                                 ]);
                             }
@@ -1134,44 +1150,141 @@ class TeacherController extends Controller
                     // Jurnal
                     if (isset($classPayload['jurnals']) && is_array($classPayload['jurnals'])) {
                         foreach ($classPayload['jurnals'] as $j) {
-                            Jurnal::firstOrCreate([
+                            Jurnal::updateOrCreate([
                                 'class_id' => $classId,
+                                'user_id' => $userId,
                                 'tanggal' => $j['tanggal'],
                                 'mapel_name' => $j['mapel_name'] ?? null,
                             ], [
-                                'user_id' => $userId,
                                 'materi' => $j['materi'],
+                                'link_rpp' => $j['link_rpp'] ?? null,
                             ]);
                         }
                     }
 
-                    // Jadwal
+                    // Jadwal Pelajaran
                     if (isset($classPayload['jadwals']) && is_array($classPayload['jadwals'])) {
                         foreach ($classPayload['jadwals'] as $jd) {
-                            Jadwal::firstOrCreate([
+                            Jadwal::updateOrCreate([
                                 'class_id' => $classId,
+                                'user_id' => $userId,
                                 'hari' => $jd['hari'],
                                 'mapel_name' => $jd['mapel_name'],
                             ], [
-                                'user_id' => $userId,
                                 'jam_mulai' => $jd['jam_mulai'],
                                 'jam_selesai' => $jd['jam_selesai'],
                             ]);
                         }
                     }
 
+                    // Jadwal Piket
+                    if (isset($classPayload['jadwal_pikets']) && is_array($classPayload['jadwal_pikets'])) {
+                        foreach ($classPayload['jadwal_pikets'] as $piket) {
+                            $newSId = isset($piket['siswa_id']) ? ($siswaIdMapping[$piket['siswa_id']] ?? null) : null;
+                            if ($newSId) {
+                                JadwalPiket::firstOrCreate([
+                                    'class_id' => $classId,
+                                    'user_id' => $userId,
+                                    'hari' => $piket['hari'],
+                                    'siswa_id' => $newSId,
+                                ]);
+                            }
+                        }
+                    }
+
                     // Inventaris
                     if (isset($classPayload['inventaris']) && is_array($classPayload['inventaris'])) {
                         foreach ($classPayload['inventaris'] as $inv) {
-                            Inventaris::firstOrCreate([
+                            Inventaris::updateOrCreate([
                                 'class_id' => $classId,
+                                'user_id' => $userId,
                                 'nama_barang' => $inv['nama_barang'],
                             ], [
-                                'user_id' => $userId,
                                 'jumlah' => $inv['jumlah'] ?? 1,
                                 'kondisi' => $inv['kondisi'] ?? 'Baik',
                                 'keterangan' => $inv['keterangan'] ?? null,
                             ]);
+                        }
+                    }
+
+                    // Pelanggaran
+                    if (isset($classPayload['pelanggarans']) && is_array($classPayload['pelanggarans'])) {
+                        foreach ($classPayload['pelanggarans'] as $p) {
+                            $newSId = isset($p['siswa_id']) ? ($siswaIdMapping[$p['siswa_id']] ?? null) : null;
+                            if ($newSId) {
+                                Pelanggaran::firstOrCreate([
+                                    'class_id' => $classId,
+                                    'user_id' => $userId,
+                                    'siswa_id' => $newSId,
+                                    'tanggal' => $p['tanggal'],
+                                    'deskripsi' => $p['deskripsi'],
+                                ], [
+                                    'kategori' => $p['kategori'] ?? 'Ringan',
+                                    'tindakan' => $p['tindakan'] ?? null,
+                                ]);
+                            }
+                        }
+                    }
+
+                    // Peminjaman Buku
+                    if (isset($classPayload['peminjamans']) && is_array($classPayload['peminjamans'])) {
+                        foreach ($classPayload['peminjamans'] as $pm) {
+                            $newSId = isset($pm['siswa_id']) ? ($siswaIdMapping[$pm['siswa_id']] ?? null) : null;
+                            if ($newSId) {
+                                Peminjaman::firstOrCreate([
+                                    'class_id' => $classId,
+                                    'user_id' => $userId,
+                                    'siswa_id' => $newSId,
+                                    'judul_buku' => $pm['judul_buku'],
+                                    'tanggal_pinjam' => $pm['tanggal_pinjam'],
+                                ], [
+                                    'tanggal_kembali' => $pm['tanggal_kembali'] ?? null,
+                                    'status' => $pm['status'] ?? 'Dipinjam',
+                                ]);
+                            }
+                        }
+                    }
+
+                    // Kolom Penilaian & Nilai Siswa
+                    $columnIdMapping = [];
+                    if (isset($classPayload['grading_columns']) && is_array($classPayload['grading_columns'])) {
+                        foreach ($classPayload['grading_columns'] as $col) {
+                            $targetMapelId = isset($col['mapel_id']) ? ($mapelIdMapping[$col['mapel_id']] ?? null) : null;
+                            
+                            $colQuery = GradingColumn::where('class_id', $classId)
+                                ->where('user_id', $userId)
+                                ->where('name', $col['name']);
+                            
+                            if ($targetMapelId) {
+                                $colQuery->where('mapel_id', $targetMapelId);
+                            }
+                            
+                            $existingCol = $colQuery->first();
+
+                            if (!$existingCol) {
+                                $existingCol = GradingColumn::create([
+                                    'class_id' => $classId,
+                                    'user_id' => $userId,
+                                    'mapel_id' => $targetMapelId,
+                                    'name' => $col['name'],
+                                ]);
+                            }
+                            $columnIdMapping[$col['id']] = $existingCol->id;
+                        }
+                    }
+
+                    if (isset($classPayload['nilais']) && is_array($classPayload['nilais'])) {
+                        foreach ($classPayload['nilais'] as $n) {
+                            $newSId = $siswaIdMapping[$n['siswa_id']] ?? null;
+                            $newColId = $columnIdMapping[$n['grading_column_id']] ?? null;
+                            if ($newSId && $newColId) {
+                                Nilai::updateOrCreate([
+                                    'siswa_id' => $newSId,
+                                    'grading_column_id' => $newColId,
+                                ], [
+                                    'value' => $n['value'],
+                                ]);
+                            }
                         }
                     }
                 }
@@ -1179,10 +1292,10 @@ class TeacherController extends Controller
 
             DB::commit();
             $msg = $isGlobal 
-                ? 'Seluruh data dari backup global semua kelas berhasil diimpor!' 
+                ? 'Seluruh data (Siswa, Mapel, Absensi, Nilai, Jurnal, Piket, Pelanggaran, Inventaris, Buku) dari backup global berhasil diimpor!' 
                 : ($importMode === 'students_only' 
                     ? 'Daftar siswa & mapel berhasil ditarik!' 
-                    : 'Restorasi data kelas berhasil diproses!');
+                    : 'Restorasi data kelas lengkap (Siswa, Mapel, Absensi, Nilai, Jurnal, Piket, Pelanggaran, Inventaris, Buku) berhasil diproses!');
 
             return redirect()->back()->with('success', $msg);
 

@@ -64,11 +64,12 @@ class KepsekController extends Controller
                 'jurnals.tanggal',
                 'jurnals.mapel_name as mapel',
                 'jurnals.materi',
+                'jurnals.link_rpp',
                 'users.name as teacher_name',
                 'classes.name as class_name'
             )
             ->orderBy('jurnals.tanggal', 'desc')
-            ->limit(10)
+            ->limit(30)
             ->get();
 
         // 6. Overall Grade averages for all subjects

@@ -15,6 +15,12 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const [currentTime, setCurrentTime] = useState('');
     const [currentDate, setCurrentDate] = useState('');
     const [selectedStudents, setSelectedStudents] = useState([]);
+    const [isSavingStudent, setIsSavingStudent] = useState(false);
+    
+    // Backup Restore States
+    const [restoreFile, setRestoreFile] = useState(null);
+    const [restoreMode, setRestoreMode] = useState('full_restore');
+    const [isRestoring, setIsRestoring] = useState(false);
     
     // Active Class data getter
     const activeClass = classes.find(c => c.id === currentClassId) || null;
@@ -158,7 +164,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
     const handleClassUpdate = (e) => {
         e.preventDefault();
-        classForm.put(route('classes.update', classForm.id), {
+        classForm.put(route('classes.update', classForm.data.id), {
             onSuccess: () => {
                 toggleModal('classEdit', false);
                 classForm.reset();
@@ -177,17 +183,50 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
     // Student CRUD actions
     const handleStudentSubmit = (e) => {
-        e.preventDefault();
-        studentForm.class_id = currentClassId;
-        const url = studentForm.id ? route('students.update', studentForm.id) : route('students.store');
-        
-        studentForm.post(url, {
+        if (e) e.preventDefault();
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+
+        const studentId = studentForm.data.id;
+        const url = studentId ? route('students.update', studentId) : route('students.store');
+
+        const payload = {
+            class_id: currentClassId,
+            name: studentForm.data.name || '',
+            nisn: studentForm.data.nisn || '',
+            jk: studentForm.data.jk || 'L',
+            agama: studentForm.data.agama || 'Islam',
+            tempat_lahir: studentForm.data.tempat_lahir || '',
+            tanggal_lahir: studentForm.data.tanggal_lahir || null,
+            alamat: studentForm.data.alamat || '',
+            nama_ayah: studentForm.data.nama_ayah || '',
+            nama_ibu: studentForm.data.nama_ibu || '',
+            hp_ortu: studentForm.data.hp_ortu || '',
+        };
+
+        if (studentForm.data.foto instanceof File) {
+            payload.foto = studentForm.data.foto;
+        }
+
+        setIsSavingStudent(true);
+
+        router.post(url, payload, {
             onSuccess: () => {
+                setIsSavingStudent(false);
                 toggleModal('studentEdit', false);
                 studentForm.reset();
-                showToast(studentForm.id ? 'Data siswa diperbarui' : 'Siswa berhasil ditambahkan');
+                showToast(studentId ? 'Data siswa diperbarui' : 'Siswa berhasil ditambahkan');
             },
-            onError: (err) => showToast(Object.values(err)[0], 'error')
+            onError: (err) => {
+                setIsSavingStudent(false);
+                const firstErr = err ? Object.values(err)[0] : null;
+                showToast(firstErr || 'Gagal menyimpan data siswa', 'error');
+            },
+            onFinish: () => {
+                setIsSavingStudent(false);
+            }
         });
     };
 
@@ -213,8 +252,15 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     // CSV Importer
     const handleCsvImport = (e) => {
         e.preventDefault();
-        csvForm.class_id = currentClassId;
-        csvForm.post(route('students.import_csv'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+
+        csvForm.transform((data) => ({
+            ...data,
+            class_id: currentClassId,
+        })).post(route('students.import_csv'), {
             onSuccess: () => {
                 toggleModal('importCsv', false);
                 csvForm.reset();
@@ -227,12 +273,24 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     // Subjects Actions
     const handleAddMapel = (e) => {
         e.preventDefault();
-        mapelForm.class_id = currentClassId;
-        mapelForm.post(route('subjects.store'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const nameVal = mapelForm.data.name || '';
+        if (!nameVal || !nameVal.trim()) {
+            showToast('Nama mata pelajaran tidak boleh kosong', 'error');
+            return;
+        }
+        router.post(route('subjects.store'), {
+            class_id: currentClassId,
+            name: nameVal.trim()
+        }, {
             onSuccess: () => {
                 mapelForm.reset();
-                showToast('Mata pelajaran ditambahkan');
-            }
+                showToast('Mata pelajaran berhasil ditambahkan');
+            },
+            onError: (err) => showToast(Object.values(err)[0] || 'Gagal menambahkan mata pelajaran', 'error')
         });
     };
 
@@ -257,21 +315,39 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
     const handleAddGradingColumn = (e) => {
         e.preventDefault();
-        gradingColumnForm.class_id = currentClassId;
-        gradingColumnForm.mapel_id = selectedMapelId;
+        if (!currentClassId || !selectedMapelId) {
+            showToast('Pilih mata pelajaran terlebih dahulu', 'error');
+            return;
+        }
+        const colNameVal = gradingColumnForm.data.name || '';
+        if (!colNameVal || !colNameVal.trim()) {
+            showToast('Nama kolom penilaian tidak boleh kosong', 'error');
+            return;
+        }
         
-        const url = gradingColumnForm.id 
-            ? route('grading_columns.update', gradingColumnForm.id)
-            : route('grading_columns.store');
+        const payload = {
+            class_id: currentClassId,
+            mapel_id: selectedMapelId,
+            name: colNameVal.trim()
+        };
 
-        const requestAction = gradingColumnForm.id ? gradingColumnForm.put : gradingColumnForm.post;
-
-        requestAction(url, {
-            onSuccess: () => {
-                gradingColumnForm.reset();
-                showToast('Kolom penilaian berhasil disimpan');
-            }
-        });
+        if (gradingColumnForm.data.id) {
+            router.put(route('grading_columns.update', gradingColumnForm.data.id), payload, {
+                onSuccess: () => {
+                    gradingColumnForm.reset();
+                    showToast('Kolom penilaian berhasil diperbarui');
+                },
+                onError: (err) => showToast(Object.values(err)[0] || 'Gagal memperbarui kolom', 'error')
+            });
+        } else {
+            router.post(route('grading_columns.store'), payload, {
+                onSuccess: () => {
+                    gradingColumnForm.reset();
+                    showToast('Kolom penilaian berhasil disimpan');
+                },
+                onError: (err) => showToast(Object.values(err)[0] || 'Gagal menyimpan kolom', 'error')
+            });
+        }
     };
 
     const handleDeleteGradingColumn = (colId, colName) => {
@@ -288,7 +364,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     
     useEffect(() => {
         if (activeClass && selectedMapelId) {
-            const mapelNilai = activeClass.nilaiPerMapel[selectedMapelId];
+            const mapelNilai = activeClass.nilaiPerMapel?.[selectedMapelId] || activeClass.nilaiPerMapel?.[String(selectedMapelId)];
             if (mapelNilai) {
                 setGradesBuffer(mapelNilai.nilaiData || {});
             } else {
@@ -323,6 +399,24 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         router.post(route('grades.update'), { grades: gradesToSend }, {
             onSuccess: () => showToast('Nilai siswa berhasil disimpan')
         });
+    };
+
+    const handleGlobalSave = () => {
+        let hasAction = false;
+        
+        if (gradesBuffer && Object.keys(gradesBuffer).length > 0) {
+            handleSaveGrades();
+            hasAction = true;
+        }
+
+        if (absenStatuses && Object.keys(absenStatuses).length > 0) {
+            handleSaveAttendance();
+            hasAction = true;
+        }
+
+        if (!hasAction) {
+            showToast('Tidak ada data nilai atau absensi baru untuk disimpan', 'info');
+        }
     };
 
     // Attendance records local state
@@ -379,10 +473,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         });
     };
 
-    // Backup & Restore / Tarik Data States & Handlers
-    const [restoreFile, setRestoreFile] = useState(null);
-    const [restoreMode, setRestoreMode] = useState('students_only');
-    const [isRestoring, setIsRestoring] = useState(false);
+    // Backup & Restore / Tarik Data Handlers
     const [jurnalSubTab, setJurnalSubTab] = useState('jurnal');
 
     const handleBackupRestoreSubmit = (e) => {
@@ -427,12 +518,24 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     // Journals actions
     const handleJournalSubmit = (e) => {
         e.preventDefault();
-        journalForm.class_id = currentClassId;
-        journalForm.post(route('journals.store'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const getJVal = (k) => journalForm.data?.[k] !== undefined ? journalForm.data[k] : journalForm[k];
+        router.post(route('journals.store'), {
+            id: getJVal('id'),
+            class_id: currentClassId,
+            tanggal: getJVal('tanggal'),
+            mapel: getJVal('mapel'),
+            materi: getJVal('materi'),
+            link_rpp: getJVal('link_rpp')
+        }, {
             onSuccess: () => {
                 journalForm.reset();
-                showToast(journalForm.id ? 'Jurnal diperbarui' : 'Jurnal terposting');
-            }
+                showToast(getJVal('id') ? 'Jurnal diperbarui' : 'Jurnal terposting');
+            },
+            onError: (err) => showToast(Object.values(err)[0] || 'Gagal memposting jurnal', 'error')
         });
     };
 
@@ -467,12 +570,24 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     
     const handleScheduleSubmit = (e) => {
         e.preventDefault();
-        scheduleForm.class_id = currentClassId;
-        scheduleForm.post(route('schedules.store'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const getSVal = (k) => scheduleForm.data?.[k] !== undefined ? scheduleForm.data[k] : scheduleForm[k];
+        router.post(route('schedules.store'), {
+            id: getSVal('id'),
+            class_id: currentClassId,
+            hari: getSVal('hari'),
+            mapel: getSVal('mapel'),
+            jamMulai: getSVal('jamMulai'),
+            jamSelesai: getSVal('jamSelesai')
+        }, {
             onSuccess: () => {
                 scheduleForm.reset();
                 showToast('Jadwal pelajaran disimpan');
-            }
+            },
+            onError: (err) => showToast(Object.values(err)[0] || 'Gagal menyimpan jadwal', 'error')
         });
     };
 
@@ -486,8 +601,16 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
     const handleScheduleCsvImport = (e) => {
         e.preventDefault();
-        scheduleCsvForm.class_id = currentClassId;
-        scheduleCsvForm.post(route('schedules.import_csv'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const formData = new FormData();
+        formData.append('class_id', currentClassId);
+        const csvVal = scheduleCsvForm.data.csv_file;
+        if (csvVal) formData.append('csv_file', csvVal);
+
+        router.post(route('schedules.import_csv'), formData, {
             onSuccess: () => {
                 scheduleCsvForm.reset();
                 showToast('Import jadwal dari CSV berhasil!');
@@ -549,12 +672,25 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const violationForm = useForm({ id: null, class_id: null, siswa_id: '', tanggal: '', kategori: 'Ringan', deskripsi: '', tindakan: '' });
     const handleViolationSubmit = (e) => {
         e.preventDefault();
-        violationForm.class_id = currentClassId;
-        violationForm.post(route('violations.store'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const getVVal = (k) => violationForm.data?.[k] !== undefined ? violationForm.data[k] : violationForm[k];
+        router.post(route('violations.store'), {
+            id: getVVal('id'),
+            class_id: currentClassId,
+            siswa_id: getVVal('siswa_id'),
+            tanggal: getVVal('tanggal'),
+            kategori: getVVal('kategori'),
+            deskripsi: getVVal('deskripsi'),
+            tindakan: getVVal('tindakan')
+        }, {
             onSuccess: () => {
                 violationForm.reset();
-                showToast(violationForm.id ? 'Catatan pelanggaran diperbarui' : 'Pelanggaran berhasil dicatat');
-            }
+                showToast(getVVal('id') ? 'Catatan pelanggaran diperbarui' : 'Pelanggaran berhasil dicatat');
+            },
+            onError: (err) => showToast(Object.values(err)[0] || 'Gagal menyimpan pelanggaran', 'error')
         });
     };
 
@@ -570,12 +706,24 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const inventoryForm = useForm({ id: null, class_id: null, nama_barang: '', jumlah: 1, kondisi: 'Baik', keterangan: '' });
     const handleInventorySubmit = (e) => {
         e.preventDefault();
-        inventoryForm.class_id = currentClassId;
-        inventoryForm.post(route('inventory.store'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const getIVal = (k) => inventoryForm.data?.[k] !== undefined ? inventoryForm.data[k] : inventoryForm[k];
+        router.post(route('inventory.store'), {
+            id: getIVal('id'),
+            class_id: currentClassId,
+            nama_barang: getIVal('nama_barang'),
+            jumlah: getIVal('jumlah'),
+            kondisi: getIVal('kondisi'),
+            keterangan: getIVal('keterangan')
+        }, {
             onSuccess: () => {
                 inventoryForm.reset();
-                showToast(inventoryForm.id ? 'Data inventaris diperbarui' : 'Barang ditambahkan ke inventaris');
-            }
+                showToast(getIVal('id') ? 'Data inventaris diperbarui' : 'Barang ditambahkan ke inventaris');
+            },
+            onError: (err) => showToast(Object.values(err)[0] || 'Gagal menyimpan inventaris', 'error')
         });
     };
 
@@ -591,12 +739,25 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const loanForm = useForm({ id: null, class_id: null, siswa_id: '', tanggal_pinjam: '', tanggal_kembali: '', judul_buku: '', status: 'Dipinjam' });
     const handleLoanSubmit = (e) => {
         e.preventDefault();
-        loanForm.class_id = currentClassId;
-        loanForm.post(route('loans.store'), {
+        if (!currentClassId) {
+            showToast('Pilih kelas terlebih dahulu', 'error');
+            return;
+        }
+        const getLVal = (k) => loanForm.data?.[k] !== undefined ? loanForm.data[k] : loanForm[k];
+        router.post(route('loans.store'), {
+            id: getLVal('id'),
+            class_id: currentClassId,
+            siswa_id: getLVal('siswa_id'),
+            tanggal_pinjam: getLVal('tanggal_pinjam'),
+            tanggal_kembali: getLVal('tanggal_kembali'),
+            judul_buku: getLVal('judul_buku'),
+            status: getLVal('status')
+        }, {
             onSuccess: () => {
                 loanForm.reset();
-                showToast(loanForm.id ? 'Catatan pinjaman diperbarui' : 'Peminjaman berhasil dicatat');
-            }
+                showToast(getLVal('id') ? 'Catatan pinjaman diperbarui' : 'Peminjaman berhasil dicatat');
+            },
+            onError: (err) => showToast(Object.values(err)[0] || 'Gagal menyimpan peminjaman', 'error')
         });
     };
 
@@ -1137,7 +1298,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Tahun Pelajaran</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.tahunPelajaran} 
+                                    value={profileForm.data.tahunPelajaran} 
                                     onChange={(e) => profileForm.setData('tahunPelajaran', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input font-bold" 
                                 />
@@ -1145,7 +1306,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <div>
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Semester Aktif</label>
                                 <select 
-                                    value={profileForm.semesterAktif} 
+                                    value={profileForm.data.semesterAktif} 
                                     onChange={(e) => profileForm.setData('semesterAktif', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input font-bold"
                                 >
@@ -1157,7 +1318,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Nama Guru</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.namaGuru} 
+                                    value={profileForm.data.namaGuru} 
                                     onChange={(e) => profileForm.setData('namaGuru', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1166,7 +1327,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">NIP</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.nip} 
+                                    value={profileForm.data.nip} 
                                     onChange={(e) => profileForm.setData('nip', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1175,7 +1336,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Nama Sekolah</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.namaSekolah} 
+                                    value={profileForm.data.namaSekolah} 
                                     onChange={(e) => profileForm.setData('namaSekolah', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1184,7 +1345,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Jabatan</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.jabatan} 
+                                    value={profileForm.data.jabatan} 
                                     onChange={(e) => profileForm.setData('jabatan', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1193,7 +1354,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Email</label>
                                 <input 
                                     type="email" 
-                                    value={profileForm.email} 
+                                    value={profileForm.data.email} 
                                     onChange={(e) => profileForm.setData('email', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1202,7 +1363,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">No HP</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.hp} 
+                                    value={profileForm.data.hp} 
                                     onChange={(e) => profileForm.setData('hp', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1211,7 +1372,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Motto</label>
                                 <input 
                                     type="text" 
-                                    value={profileForm.motto} 
+                                    value={profileForm.data.motto} 
                                     onChange={(e) => profileForm.setData('motto', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                 />
@@ -1219,7 +1380,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <div className="md:col-span-2">
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Alamat</label>
                                 <textarea 
-                                    value={profileForm.alamat} 
+                                    value={profileForm.data.alamat} 
                                     onChange={(e) => profileForm.setData('alamat', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                     rows="2"
@@ -1231,7 +1392,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <div>
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Visi Sekolah</label>
                                 <textarea 
-                                    value={profileForm.visiSekolah} 
+                                    value={profileForm.data.visiSekolah} 
                                     onChange={(e) => profileForm.setData('visiSekolah', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                     rows="3"
@@ -1240,7 +1401,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <div>
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Misi Sekolah</label>
                                 <textarea 
-                                    value={profileForm.misiSekolah} 
+                                    value={profileForm.data.misiSekolah} 
                                     onChange={(e) => profileForm.setData('misiSekolah', e.target.value)} 
                                     className="w-full p-3 rounded-xl glass-input" 
                                     rows="3"
@@ -1309,7 +1470,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block text-xs font-semibold mb-1 opacity-80">Nama Mata Pelajaran</label>
                                     <input 
                                         type="text" 
-                                        value={mapelForm.name} 
+                                        value={mapelForm.data.name} 
                                         onChange={(e) => mapelForm.setData('name', e.target.value)} 
                                         className="w-full p-3 rounded-xl glass-input font-bold" 
                                         placeholder="Cth: Pendidikan Agama Islam, IPA, dll"
@@ -1507,7 +1668,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <form onSubmit={handleAddGradingColumn} className="flex gap-2">
                                     <input 
                                         type="text" 
-                                        value={gradingColumnForm.name} 
+                                        value={gradingColumnForm.data.name} 
                                         onChange={(e) => gradingColumnForm.setData('name', e.target.value)} 
                                         className="flex-1 p-3 rounded-xl glass-input text-sm" 
                                         placeholder="Nama Kolom Nilai Baru (Cth: UH 1)"
@@ -1538,7 +1699,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                             <tr className="border-b border-gray-500/20 bg-black/10 dark:bg-white/5 text-xs uppercase font-black">
                                                 <th className="p-4 text-center" style={{ width: '50px' }}>NO</th>
                                                 <th className="p-4" style={{ width: '250px' }}>NAMA SISWA</th>
-                                                {activeClass.nilaiPerMapel[selectedMapelId]?.kolomNilai.map(col => (
+                                                {(activeClass.nilaiPerMapel?.[selectedMapelId]?.kolomNilai || activeClass.nilaiPerMapel?.[String(selectedMapelId)]?.kolomNilai || []).map(col => (
                                                     <th key={col.id} className="p-4 text-center group relative">
                                                         <div className="flex items-center justify-center gap-1.5">
                                                             <span>{col.nama}</span>
@@ -1558,7 +1719,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         <tbody>
                                             {activeClass.siswa.map((s, idx) => {
                                                 const studentGrades = gradesBuffer[s.id] || {};
-                                                const cols = activeClass.nilaiPerMapel[selectedMapelId]?.kolomNilai || [];
+                                                const cols = activeClass.nilaiPerMapel?.[selectedMapelId]?.kolomNilai || activeClass.nilaiPerMapel?.[String(selectedMapelId)]?.kolomNilai || [];
                                                 
                                                 let total = 0;
                                                 let count = 0;
@@ -1758,14 +1919,14 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <form id="formJurnal" onSubmit={handleJournalSubmit} className="rounded-3xl p-5 glass-item shadow-sm space-y-4 border border-blue-500/30">
                                     <h3 className="font-bold text-base md:text-lg flex items-center gap-2 text-slate-800 dark:text-slate-100">
                                         <i className="fas fa-calendar-alt text-blue-500"></i>
-                                        {journalForm.id ? 'Edit Catatan Jurnal Mengajar' : 'Catat Jurnal Mengajar Harian'}
+                                        {journalForm.data.id ? 'Edit Catatan Jurnal Mengajar' : 'Catat Jurnal Mengajar Harian'}
                                     </h3>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div>
                                             <label className="block text-xs font-bold mb-1 opacity-80">Tanggal Mengajar</label>
                                             <input 
                                                 type="date" 
-                                                value={journalForm.tanggal} 
+                                                value={journalForm.data.tanggal} 
                                                 onChange={(e) => journalForm.setData('tanggal', e.target.value)} 
                                                 className="w-full p-3 rounded-xl glass-input font-bold" 
                                                 required
@@ -1774,7 +1935,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         <div>
                                             <label className="block text-xs font-bold mb-1 opacity-80">Mata Pelajaran</label>
                                             <select 
-                                                value={journalForm.mapel} 
+                                                value={journalForm.data.mapel} 
                                                 onChange={(e) => journalForm.setData('mapel', e.target.value)} 
                                                 className="w-full p-3 rounded-xl glass-input font-bold"
                                                 required
@@ -1788,7 +1949,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         <div className="sm:col-span-2">
                                             <label className="block text-xs font-bold mb-1 opacity-80">Uraian / Ringkasan Materi Pembelajaran</label>
                                             <textarea 
-                                                value={journalForm.materi} 
+                                                value={journalForm.data.materi} 
                                                 onChange={(e) => journalForm.setData('materi', e.target.value)} 
                                                 className="w-full p-3 rounded-xl glass-input font-medium" 
                                                 rows="3"
@@ -1803,7 +1964,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                             </label>
                                             <input 
                                                 type="url" 
-                                                value={journalForm.link_rpp || ''} 
+                                                value={journalForm.data.link_rpp || ''} 
                                                 onChange={(e) => journalForm.setData('link_rpp', e.target.value)} 
                                                 className="w-full p-3 rounded-xl glass-input text-xs font-semibold" 
                                                 placeholder="https://drive.google.com/file/d/... (Tempelkan tautan RPP/Modul Ajar di sini)"
@@ -1811,7 +1972,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         </div>
                                     </div>
                                     <div className="flex justify-end gap-2">
-                                        {journalForm.id && (
+                                        {journalForm.data.id && (
                                             <button 
                                                 type="button" 
                                                 onClick={() => journalForm.reset()} 
@@ -1821,7 +1982,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                             </button>
                                         )}
                                         <button type="submit" className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer">
-                                            <i className="fas fa-paper-plane"></i> {journalForm.id ? 'Perbarui Jurnal' : 'Posting Jurnal'}
+                                            <i className="fas fa-paper-plane"></i> {journalForm.data.id ? 'Perbarui Jurnal' : 'Posting Jurnal'}
                                         </button>
                                     </div>
                                 </form>
@@ -1899,7 +2060,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                             <div>
                                                 <label className="block mb-1 opacity-80">Hari</label>
                                                 <select 
-                                                    value={scheduleForm.hari} 
+                                                    value={scheduleForm.data.hari} 
                                                     onChange={(e) => scheduleForm.setData('hari', e.target.value)} 
                                                     className="w-full p-2.5 rounded-xl glass-input font-bold"
                                                     required
@@ -1912,7 +2073,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                             <div>
                                                 <label className="block mb-1 opacity-80">Mata Pelajaran</label>
                                                 <select 
-                                                    value={scheduleForm.mapel} 
+                                                    value={scheduleForm.data.mapel} 
                                                     onChange={(e) => scheduleForm.setData('mapel', e.target.value)} 
                                                     className="w-full p-2.5 rounded-xl glass-input font-bold"
                                                     required
@@ -1927,7 +2088,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                                 <label className="block mb-1 opacity-80">Jam Mulai</label>
                                                 <input 
                                                     type="time" 
-                                                    value={scheduleForm.jamMulai} 
+                                                    value={scheduleForm.data.jamMulai} 
                                                     onChange={(e) => scheduleForm.setData('jamMulai', e.target.value)} 
                                                     className="w-full p-2.5 rounded-xl glass-input font-bold" 
                                                     required
@@ -1937,7 +2098,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                                 <label className="block mb-1 opacity-80">Jam Selesai</label>
                                                 <input 
                                                     type="time" 
-                                                    value={scheduleForm.jamSelesai} 
+                                                    value={scheduleForm.data.jamSelesai} 
                                                     onChange={(e) => scheduleForm.setData('jamSelesai', e.target.value)} 
                                                     className="w-full p-2.5 rounded-xl glass-input font-bold" 
                                                     required
@@ -2001,7 +2162,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                                         {['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'].map(hari => {
-                                            const daySchedules = activeClass.jadwal ? activeClass.jadwal.filter(j => j.hari === hari) : [];
+                                            const daySchedules = (activeClass.jadwalPelajaran || activeClass.jadwal || []).filter(j => j.hari === hari);
                                             return (
                                                 <div key={hari} className="glass-item rounded-3xl p-4 border border-slate-200/80 dark:border-white/10 space-y-3">
                                                     <div className="font-extrabold text-sm uppercase tracking-wider text-indigo-600 dark:text-indigo-400 pb-2 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
@@ -2170,7 +2331,14 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         </p>
                                     </div>
                                     <div className="space-y-2">
-                                        <form action={route('classes.backup')} method="POST">
+                                        <form 
+                                            action={route('classes.backup')} 
+                                            method="POST"
+                                            onSubmit={(e) => {
+                                                const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+                                                if (token) e.currentTarget.querySelector('input[name="_token"]').value = token;
+                                            }}
+                                        >
                                             <input type="hidden" name="_token" value={document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''} />
                                             <input type="hidden" name="class_id" value={currentClassId} />
                                             <button 
@@ -2182,7 +2350,14 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         </form>
 
                                         {userRole !== 'guru_kelas' && (
-                                            <form action={route('classes.backup_all')} method="POST">
+                                            <form 
+                                                action={route('classes.backup_all')} 
+                                                method="POST"
+                                                onSubmit={(e) => {
+                                                    const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+                                                    if (token) e.currentTarget.querySelector('input[name="_token"]').value = token;
+                                                }}
+                                            >
                                                 <input type="hidden" name="_token" value={document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''} />
                                                 <button 
                                                     type="submit" 
@@ -2224,8 +2399,8 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                                 onChange={(e) => setRestoreMode(e.target.value)} 
                                                 className="w-full p-2 rounded-xl glass-input text-xs font-bold"
                                             >
+                                                <option value="full_restore">Restorasi Seluruh Data (Siswa, Absen, Jurnal, Nilai, Jadwal, dll)</option>
                                                 <option value="students_only">Tarik Daftar Siswa & Mapel Saja (Pergantian Semester Baru)</option>
-                                                <option value="full_restore">Restorasi Seluruh Data (Siswa, Absen, Jurnal, Nilai, dll)</option>
                                             </select>
                                         </div>
                                     </div>
@@ -2281,7 +2456,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Siswa Terlibat</label>
                                     <select 
-                                        value={violationForm.siswa_id} 
+                                        value={violationForm.data.siswa_id} 
                                         onChange={(e) => violationForm.setData('siswa_id', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                         required
@@ -2296,7 +2471,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Tanggal Kejadian</label>
                                     <input 
                                         type="date" 
-                                        value={violationForm.tanggal} 
+                                        value={violationForm.data.tanggal} 
                                         onChange={(e) => violationForm.setData('tanggal', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold"
                                         required
@@ -2305,7 +2480,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Kategori Kasus</label>
                                     <select 
-                                        value={violationForm.kategori} 
+                                        value={violationForm.data.kategori} 
                                         onChange={(e) => violationForm.setData('kategori', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                     >
@@ -2317,7 +2492,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div className="sm:col-span-2">
                                     <label className="block mb-1 opacity-80">Rincian Deskripsi Kasus</label>
                                     <textarea 
-                                        value={violationForm.deskripsi} 
+                                        value={violationForm.data.deskripsi} 
                                         onChange={(e) => violationForm.setData('deskripsi', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input" 
                                         rows="2"
@@ -2329,7 +2504,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Tindakan Pembinaan / Sanksi</label>
                                     <input 
                                         type="text" 
-                                        value={violationForm.tindakan} 
+                                        value={violationForm.data.tindakan} 
                                         onChange={(e) => violationForm.setData('tindakan', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input" 
                                         placeholder="Cth: Menghafalkan sila Pancasila di depan kelas"
@@ -2339,11 +2514,11 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             </div>
                             
                             <div className="flex justify-end gap-2">
-                                {violationForm.id && (
+                                {violationForm.data.id && (
                                     <button type="button" onClick={() => violationForm.reset()} className="px-4 py-2 bg-white/10 rounded-xl text-xs font-bold">Batal</button>
                                 )}
                                 <button type="submit" className="px-5 py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-xl text-xs shadow-md transition flex items-center gap-1.5">
-                                    <i className="fas fa-save"></i> {violationForm.id ? 'Perbarui Catatan' : 'Simpan Catatan'}
+                                    <i className="fas fa-save"></i> {violationForm.data.id ? 'Perbarui Catatan' : 'Simpan Catatan'}
                                 </button>
                             </div>
                         </form>
@@ -2410,7 +2585,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Nama Barang / Fasilitas</label>
                                     <input 
                                         type="text" 
-                                        value={inventoryForm.nama_barang} 
+                                        value={inventoryForm.data.nama_barang} 
                                         onChange={(e) => inventoryForm.setData('nama_barang', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                         placeholder="Cth: Kursi Kayu Siswa, Lemari Arsip"
@@ -2422,7 +2597,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <input 
                                         type="number" 
                                         min="1" 
-                                        value={inventoryForm.jumlah} 
+                                        value={inventoryForm.data.jumlah} 
                                         onChange={(e) => inventoryForm.setData('jumlah', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold"
                                         required
@@ -2431,7 +2606,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Kondisi Fisik</label>
                                     <select 
-                                        value={inventoryForm.kondisi} 
+                                        value={inventoryForm.data.kondisi} 
                                         onChange={(e) => inventoryForm.setData('kondisi', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                     >
@@ -2444,7 +2619,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Keterangan Tambahan</label>
                                     <input 
                                         type="text" 
-                                        value={inventoryForm.keterangan || ''} 
+                                        value={inventoryForm.data.keterangan || ''} 
                                         onChange={(e) => inventoryForm.setData('keterangan', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                         placeholder="Cth: 1 unit kipas angin dinding, sumbangan komite"
@@ -2453,11 +2628,11 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             </div>
                             
                             <div className="flex justify-end gap-2">
-                                {inventoryForm.id && (
+                                {inventoryForm.data.id && (
                                     <button type="button" onClick={() => inventoryForm.reset()} className="px-4 py-2 bg-white/10 rounded-xl text-xs font-bold">Batal</button>
                                 )}
                                 <button type="submit" className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl text-xs shadow-md transition flex items-center gap-1.5">
-                                    <i className="fas fa-save"></i> {inventoryForm.id ? 'Perbarui Barang' : 'Simpan Barang'}
+                                    <i className="fas fa-save"></i> {inventoryForm.data.id ? 'Perbarui Barang' : 'Simpan Barang'}
                                 </button>
                             </div>
                         </form>
@@ -2535,7 +2710,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Siswa Peminjam</label>
                                     <select 
-                                        value={loanForm.siswa_id} 
+                                        value={loanForm.data.siswa_id} 
                                         onChange={(e) => loanForm.setData('siswa_id', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                         required
@@ -2550,7 +2725,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Judul Buku / Serial</label>
                                     <input 
                                         type="text" 
-                                        value={loanForm.judul_buku} 
+                                        value={loanForm.data.judul_buku} 
                                         onChange={(e) => loanForm.setData('judul_buku', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                         placeholder="Cth: Buku Siswa Matematika Vol. 1"
@@ -2561,7 +2736,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Tanggal Pinjam</label>
                                     <input 
                                         type="date" 
-                                        value={loanForm.tanggal_pinjam} 
+                                        value={loanForm.data.tanggal_pinjam} 
                                         onChange={(e) => loanForm.setData('tanggal_pinjam', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold"
                                         required
@@ -2571,7 +2746,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Tanggal Pengembalian</label>
                                     <input 
                                         type="date" 
-                                        value={loanForm.tanggal_kembali || ''} 
+                                        value={loanForm.data.tanggal_kembali || ''} 
                                         onChange={(e) => loanForm.setData('tanggal_kembali', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold"
                                     />
@@ -2579,7 +2754,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Status Peminjaman</label>
                                     <select 
-                                        value={loanForm.status} 
+                                        value={loanForm.data.status} 
                                         onChange={(e) => loanForm.setData('status', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input"
                                     >
@@ -2590,11 +2765,11 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             </div>
                             
                             <div className="flex justify-end gap-2">
-                                {loanForm.id && (
+                                {loanForm.data.id && (
                                     <button type="button" onClick={() => loanForm.reset()} className="px-4 py-2 bg-white/10 rounded-xl text-xs font-bold">Batal</button>
                                 )}
                                 <button type="submit" className="px-5 py-2.5 bg-pink-600 hover:bg-pink-700 text-white font-bold rounded-xl text-xs shadow-md transition flex items-center gap-1.5">
-                                    <i className="fas fa-save"></i> {loanForm.id ? 'Perbarui Pinjaman' : 'Simpan Pinjaman'}
+                                    <i className="fas fa-save"></i> {loanForm.data.id ? 'Perbarui Pinjaman' : 'Simpan Pinjaman'}
                                 </button>
                             </div>
                         </form>
@@ -2681,7 +2856,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <i className={`fas ${isSidebarOpen ? 'fa-times' : 'fa-bars'} text-lg`}></i>
                         </button>
                         <div className="profile-frame w-16 h-16 md:w-20 md:h-20 lg:w-24 lg:h-24 flex-shrink-0 shadow-lg cursor-pointer border-2 border-white dark:border-slate-700" onClick={() => toggleModal('profilePhoto', true)}>
-                            {profileForm.foto || initialProfile.foto ? (
+                            {profileForm.data.foto || initialProfile.foto ? (
                                 <img src={initialProfile.foto} alt="Foto Profil" className="w-full h-full object-cover" />
                             ) : (
                                 <div className="w-full h-full flex items-center justify-center text-3xl text-slate-500 dark:text-gray-400 bg-slate-200/50 dark:bg-white/20"><i className="fas fa-user"></i></div>
@@ -2715,6 +2890,16 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <i className="fas fa-chevron-down text-xs ml-1 opacity-70"></i>
                             </button>
                             
+                            {/* Tombol Simpan Data Atas Header (Samping Mode Terang / Malam) */}
+                            <button 
+                                onClick={handleGlobalSave}
+                                className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-2xl text-xs md:text-sm font-bold flex items-center gap-2 shadow-md transition transform hover:scale-105 active:scale-95 cursor-pointer"
+                                title="Simpan Seluruh Data Nilai & Absensi"
+                            >
+                                <i className="fas fa-save text-sm"></i>
+                                <span>Simpan Data</span>
+                            </button>
+
                             {/* Theme toggler */}
                             <div className="theme-switch flex items-center justify-center">
                                 <input 
@@ -2885,7 +3070,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                         <h3 className="font-bold text-xl mb-4 flex items-center gap-2"><i className="fas fa-chalkboard text-green-500"></i>Kelas Baru</h3>
                         <input 
                             type="text" 
-                            value={classForm.name} 
+                            value={classForm.data.name} 
                             onChange={(e) => classForm.setData('name', e.target.value)} 
                             className="w-full p-3.5 glass-input rounded-xl mb-5 font-bold text-sm" 
                             placeholder="Contoh: VI A, VII B"
@@ -2908,7 +3093,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                         <h3 className="font-bold text-xl mb-4 flex items-center gap-2"><i className="fas fa-edit text-blue-500"></i>Ubah Nama Kelas</h3>
                         <input 
                             type="text" 
-                            value={classForm.name} 
+                            value={classForm.data.name} 
                             onChange={(e) => classForm.setData('name', e.target.value)} 
                             className="w-full p-3.5 glass-input rounded-xl mb-5 font-bold text-sm" 
                             required 
@@ -2928,7 +3113,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                 <div className="modal active">
                     <form onSubmit={handleStudentSubmit} className="glass-panel rounded-3xl p-6 md:p-8 max-w-lg w-full modal-content shadow-2xl flex flex-col border border-white/25 max-h-[85vh]">
                         <div className="flex justify-between items-center mb-4 border-b border-gray-500/20 pb-3">
-                            <h3 className="font-bold text-xl flex items-center gap-2 text-blue-500"><i className="fas fa-user-edit"></i>{studentForm.id ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}</h3>
+                            <h3 className="font-bold text-xl flex items-center gap-2 text-blue-500"><i className="fas fa-user-edit"></i>{studentForm.data.id ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}</h3>
                             <button type="button" onClick={() => toggleModal('studentEdit', false)} className="w-8 h-8 rounded-full glass-btn text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition">
                                 <i className="fas fa-times"></i>
                             </button>
@@ -2940,7 +3125,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Nama Lengkap *</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.name} 
+                                        value={studentForm.data.name} 
                                         onChange={(e) => studentForm.setData('name', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold" 
                                         required 
@@ -2950,7 +3135,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">NISN</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.nisn} 
+                                        value={studentForm.data.nisn} 
                                         onChange={(e) => studentForm.setData('nisn', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold" 
                                     />
@@ -2958,7 +3143,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Jenis Kelamin *</label>
                                     <select 
-                                        value={studentForm.jk} 
+                                        value={studentForm.data.jk} 
                                         onChange={(e) => studentForm.setData('jk', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold"
                                     >
@@ -2969,7 +3154,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 <div>
                                     <label className="block mb-1 opacity-80">Agama</label>
                                     <select 
-                                        value={studentForm.agama} 
+                                        value={studentForm.data.agama} 
                                         onChange={(e) => studentForm.setData('agama', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold"
                                     >
@@ -2985,7 +3170,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Tempat Lahir</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.tempat_lahir} 
+                                        value={studentForm.data.tempat_lahir} 
                                         onChange={(e) => studentForm.setData('tempat_lahir', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold" 
                                     />
@@ -2994,7 +3179,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Tanggal Lahir</label>
                                     <input 
                                         type="date" 
-                                        value={studentForm.tanggal_lahir} 
+                                        value={studentForm.data.tanggal_lahir} 
                                         onChange={(e) => studentForm.setData('tanggal_lahir', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input font-bold" 
                                     />
@@ -3003,7 +3188,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Alamat Lengkap</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.alamat} 
+                                        value={studentForm.data.alamat} 
                                         onChange={(e) => studentForm.setData('alamat', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input" 
                                     />
@@ -3015,7 +3200,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Nama Ayah</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.nama_ayah} 
+                                        value={studentForm.data.nama_ayah} 
                                         onChange={(e) => studentForm.setData('nama_ayah', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input" 
                                     />
@@ -3024,7 +3209,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">Nama Ibu</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.nama_ibu} 
+                                        value={studentForm.data.nama_ibu} 
                                         onChange={(e) => studentForm.setData('nama_ibu', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input" 
                                     />
@@ -3033,7 +3218,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     <label className="block mb-1 opacity-80">No HP Orang Tua</label>
                                     <input 
                                         type="text" 
-                                        value={studentForm.hp_ortu} 
+                                        value={studentForm.data.hp_ortu} 
                                         onChange={(e) => studentForm.setData('hp_ortu', e.target.value)} 
                                         className="w-full p-2.5 rounded-xl glass-input" 
                                     />
@@ -3052,8 +3237,14 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
 
                         <div className="flex justify-end gap-3 pt-3 border-t border-gray-500/20 shrink-0">
                             <button type="button" onClick={() => toggleModal('studentEdit', false)} className="px-5 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-bold transition">Batal</button>
-                            <button type="submit" disabled={studentForm.processing} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-md transition flex items-center gap-2">
-                                <i className="fas fa-save"></i>Simpan Perubahan
+                            <button 
+                                type="submit" 
+                                onClick={handleStudentSubmit}
+                                disabled={isSavingStudent} 
+                                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-md transition flex items-center gap-2 disabled:opacity-50"
+                            >
+                                <i className={isSavingStudent ? "fas fa-spinner fa-spin" : "fas fa-save"}></i>
+                                {isSavingStudent ? 'Menyimpan...' : 'Simpan Perubahan'}
                             </button>
                         </div>
                     </form>

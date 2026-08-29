@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useForm, router, Head } from '@inertiajs/react';
 import AmbientBackground from '@/Components/AmbientBackground';
+import * as XLSX from 'xlsx';
 
 export default function TeacherDashboard({ initialClasses = [], initialProfile = {}, activeSemester = 'Ganjil', userRole = 'guru_kelas' }) {
     // ----------------------------------------------------
@@ -249,7 +250,77 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         });
     };
 
-    // CSV Importer
+    // CSV & Excel Importer Helpers
+    const [selectedImportFileName, setSelectedImportFileName] = useState('');
+    const [isConvertingExcel, setIsConvertingExcel] = useState(false);
+
+    const downloadSiswaExcelTemplate = () => {
+        try {
+            const data = [
+                ['NAMA SISWA', 'JENIS KELAMIN', 'NISN', 'AGAMA', 'TEMPAT LAHIR', 'TANGGAL LAHIR', 'ALAMAT', 'NAMA AYAH', 'NAMA IBU', 'HP ORTU'],
+                ['Ahmad Fauzi', 'L', '0012345678', 'Islam', 'Jakarta', '2012-05-15', 'Jl. Merdeka No. 1', 'Budi Santoso', 'Siti Rahma', '08123456789'],
+                ['Siti Aminah', 'P', '0012345679', 'Islam', 'Bandung', '2012-08-20', 'Jl. Mawar No. 5', 'Joko Widodo', 'Ani Maryani', '08198765432'],
+                ['Budi Pratama', 'L', '0012345680', 'Kristen', 'Surabaya', '2012-03-10', 'Jl. Pemuda No. 12', 'Agus Pratama', 'Dewi Lestari', '08134567890']
+            ];
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.aoa_to_sheet(data);
+            ws['!cols'] = [
+                { wch: 25 }, { wch: 15 }, { wch: 15 }, { wch: 12 },
+                { wch: 18 }, { wch: 15 }, { wch: 30 }, { wch: 20 },
+                { wch: 20 }, { wch: 16 }
+            ];
+            XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa');
+            XLSX.writeFile(wb, `Form_Template_Import_Siswa_${activeClass?.name || 'Kelas'}.xlsx`);
+            showToast('Form Template Excel (.xlsx) berhasil diunduh!');
+        } catch (err) {
+            console.error('Error generating excel template:', err);
+            window.location.href = '/templates/Template_Import_Siswa.xlsx';
+        }
+    };
+
+    const downloadSiswaCsvTemplate = () => {
+        const link = document.createElement("a");
+        link.setAttribute("href", "/templates/Template_Import_Siswa.csv");
+        link.setAttribute("download", `Form_Template_Import_Siswa_${activeClass?.name || 'Kelas'}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('Form Template CSV (.csv) berhasil diunduh!');
+    };
+
+    const handleStudentFileSelect = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        setSelectedImportFileName(file.name);
+        
+        const fileNameLower = file.name.toLowerCase();
+        if (fileNameLower.endsWith('.xlsx') || fileNameLower.endsWith('.xls')) {
+            setIsConvertingExcel(true);
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                try {
+                    const data = new Uint8Array(evt.target.result);
+                    const wb = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = wb.SheetNames[0];
+                    const worksheet = wb.Sheets[firstSheetName];
+                    const csvText = XLSX.utils.sheet_to_csv(worksheet, { FS: ';' });
+                    
+                    const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8;' });
+                    const convertedFile = new File([blob], file.name.replace(/\.(xlsx|xls)$/i, '.csv'), { type: 'text/csv' });
+                    csvForm.setData('csv_file', convertedFile);
+                    setIsConvertingExcel(false);
+                    showToast('File Excel siap diimpor');
+                } catch (err) {
+                    setIsConvertingExcel(false);
+                    showToast('Gagal memproses file Excel, pastikan file tidak diproteksi', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            csvForm.setData('csv_file', file);
+        }
+    };
+
     const handleCsvImport = (e) => {
         e.preventDefault();
         if (!currentClassId) {
@@ -257,16 +328,23 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
             return;
         }
 
-        csvForm.transform((data) => ({
-            ...data,
-            class_id: currentClassId,
-        })).post(route('students.import_csv'), {
+        if (!csvForm.data.csv_file) {
+            showToast('Silakan pilih file CSV atau Excel terlebih dahulu', 'error');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('class_id', currentClassId);
+        formData.append('csv_file', csvForm.data.csv_file);
+
+        router.post(route('students.import_csv'), formData, {
             onSuccess: () => {
                 toggleModal('importCsv', false);
                 csvForm.reset();
-                showToast('Import data siswa berhasil');
+                setSelectedImportFileName('');
+                showToast('Import data siswa berhasil!');
             },
-            onError: () => showToast('Gagal memproses file CSV', 'error')
+            onError: () => showToast('Gagal memproses file import', 'error')
         });
     };
 
@@ -1524,9 +1602,9 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 </button>
                                 <button 
                                     onClick={() => toggleModal('importCsv', true)} 
-                                    className="px-4 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center gap-2"
+                                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center gap-2"
                                 >
-                                    <i className="fas fa-file-csv"></i>Import CSV
+                                    <i className="fas fa-file-excel text-sm"></i>Import Excel / CSV
                                 </button>
                                 <button 
                                     onClick={() => toggleModal('cetakDataSiswa', true)} 
@@ -3251,34 +3329,96 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                 </div>
             )}
 
-            {/* Modal: Import CSV */}
+            {/* Modal: Import CSV & Excel */}
             {modals.importCsv && (
                 <div className="modal active">
-                    <form onSubmit={handleCsvImport} className="glass-panel rounded-3xl p-6 max-w-md w-full modal-content shadow-2xl border border-white/25">
-                        <div className="flex justify-between items-center mb-4 border-b border-gray-500/20 pb-3">
-                            <h3 className="font-bold text-xl flex items-center gap-2"><i className="fas fa-file-import text-green-500"></i>Import Siswa Masal</h3>
+                    <form onSubmit={handleCsvImport} className="glass-panel rounded-3xl p-6 md:p-8 max-w-lg w-full modal-content shadow-2xl border border-white/25 space-y-5">
+                        <div className="flex justify-between items-center border-b border-gray-500/20 pb-3">
+                            <h3 className="font-bold text-xl flex items-center gap-2 text-emerald-500">
+                                <i className="fas fa-file-excel"></i> Import Data Siswa (Excel / CSV)
+                            </h3>
                             <button type="button" onClick={() => toggleModal('importCsv', false)} className="w-8 h-8 rounded-full glass-btn text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition">
                                 <i className="fas fa-times"></i>
                             </button>
                         </div>
-                        <div className="bg-green-500/10 border border-green-500/30 p-4 rounded-2xl mb-4 text-xs">
-                            <p className="font-bold text-green-700 dark:text-green-400 mb-2">Panduan Import CSV:</p>
-                            <p className="opacity-90 leading-relaxed mb-2">File CSV minimal wajib memiliki header kolom: <b className="text-green-600">NAMA SISWA</b> dan <b className="text-green-600">JENIS KELAMIN</b> (L/P).</p>
-                            <p className="opacity-75 leading-relaxed">Contoh Baris: <br /><code className="bg-black/10 dark:bg-white/10 p-1 rounded font-mono text-[10px] block mt-1">Nama Siswa;Jenis Kelamin;Nisn;Agama<br />Ahmad Fauzi;L;012345;Islam</code></p>
+
+                        {/* Step 1: Download Form Template Excel */}
+                        <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl space-y-2.5">
+                            <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                <i className="fas fa-download text-sm"></i>
+                                <span>1. Unduh Form Template (Format Excel / CSV)</span>
+                            </div>
+                            <p className="text-[11px] opacity-85 leading-relaxed">
+                                Gunakan format template berikut agar data siswa dapat diimpor secara otomatis tanpa error:
+                            </p>
+                            <div className="flex flex-wrap gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={downloadSiswaExcelTemplate}
+                                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow transition flex items-center gap-2 cursor-pointer"
+                                >
+                                    <i className="fas fa-file-excel text-sm"></i> Form Template Excel (.xlsx)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={downloadSiswaCsvTemplate}
+                                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow transition flex items-center gap-2 cursor-pointer"
+                                >
+                                    <i className="fas fa-file-csv text-sm"></i> Form Template CSV (.csv)
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Guide Information */}
+                        <div className="p-4 bg-black/5 dark:bg-white/5 border border-gray-500/15 rounded-2xl text-xs space-y-2">
+                            <div className="font-bold flex items-center gap-1.5 opacity-90">
+                                <i className="fas fa-info-circle text-blue-500"></i> Ketentuan Header Kolom Excel:
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                                <div>• <b className="text-emerald-600">NAMA SISWA</b> (Wajib)</div>
+                                <div>• <b className="text-emerald-600">JENIS KELAMIN</b> (L/P Wajib)</div>
+                                <div>• <b>NISN</b> (Opsional)</div>
+                                <div>• <b>AGAMA</b> (Opsional)</div>
+                                <div>• <b>TEMPAT LAHIR</b> (Opsional)</div>
+                                <div>• <b>TANGGAL LAHIR</b> (YYYY-MM-DD)</div>
+                                <div>• <b>ALAMAT</b> (Opsional)</div>
+                                <div>• <b>NAMA AYAH / IBU</b> (Opsional)</div>
+                            </div>
                         </div>
                         
-                        <input 
-                            type="file" 
-                            accept=".csv" 
-                            onChange={(e) => csvForm.setData('csv_file', e.target.files[0])} 
-                            className="w-full p-3 glass-input rounded-xl mb-6 text-sm" 
-                            required
-                        />
+                        {/* Step 2: File Selector */}
+                        <div className="space-y-2">
+                            <label className="block text-xs font-bold opacity-90">
+                                2. Pilih File Excel / CSV Hasil Pengisian:
+                            </label>
+                            <input 
+                                type="file" 
+                                accept=".csv, .xlsx, .xls, .txt" 
+                                onChange={handleStudentFileSelect} 
+                                className="w-full p-3 glass-input rounded-xl text-xs font-semibold cursor-pointer" 
+                                required
+                            />
+                            {selectedImportFileName && (
+                                <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 mt-1">
+                                    <i className="fas fa-check-circle"></i> File terpilih: {selectedImportFileName}
+                                </div>
+                            )}
+                            {isConvertingExcel && (
+                                <div className="text-[11px] font-bold text-blue-500 animate-pulse flex items-center gap-1.5">
+                                    <i className="fas fa-spinner fa-spin"></i> Mengkonversi file Excel...
+                                </div>
+                            )}
+                        </div>
                         
-                        <div className="flex justify-end gap-3">
+                        <div className="flex justify-end gap-3 pt-3 border-t border-gray-500/20">
                             <button type="button" onClick={() => toggleModal('importCsv', false)} className="px-5 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-bold transition">Batal</button>
-                            <button type="submit" disabled={csvForm.processing} className="px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-bold shadow-md transition flex items-center gap-2">
-                                <i className="fas fa-upload"></i>Mulai Import
+                            <button 
+                                type="submit" 
+                                disabled={csvForm.processing || isConvertingExcel} 
+                                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow-md transition flex items-center gap-2 disabled:opacity-50"
+                            >
+                                <i className={(csvForm.processing || isConvertingExcel) ? "fas fa-spinner fa-spin" : "fas fa-upload"}></i>
+                                {(csvForm.processing || isConvertingExcel) ? 'Memproses...' : 'Mulai Import Data'}
                             </button>
                         </div>
                     </form>

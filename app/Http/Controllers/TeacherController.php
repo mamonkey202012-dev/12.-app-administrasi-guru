@@ -394,61 +394,91 @@ class TeacherController extends Controller
         return redirect()->back()->with('success', count($students) . ' siswa berhasil dihapus');
     }
 
-    // CSV Import Action
+    // CSV & Excel Import Action
     public function importSiswaCSV(Request $request)
     {
         $request->validate([
             'class_id' => 'required|exists:classes,id',
-            'csv_file' => 'required|file|mimes:csv,txt|max:5120'
+            'csv_file' => 'required|file|max:10240'
         ]);
 
         $file = $request->file('csv_file');
         $csvData = file_get_contents($file->getRealPath());
-        $lines = explode("\n", $csvData);
+        
+        // Strip UTF-8 BOM if present
+        $csvData = preg_replace('/\x{EF}\x{BB}\x{BF}/', '', $csvData);
+        
+        // Support various line endings (\r\n or \n or \r)
+        $lines = preg_split('/\r\n|\r|\n/', $csvData);
         
         $header = null;
         $importedCount = 0;
         
         foreach ($lines as $line) {
-            $data = str_getcsv($line, ";"); // Support semicolon or comma CSVs
+            if (trim($line) === '') continue;
+            
+            $data = str_getcsv($line, ";"); // Support semicolon, comma, or tab
             if (count($data) < 2) {
                 $data = str_getcsv($line, ",");
+            }
+            if (count($data) < 2) {
+                $data = str_getcsv($line, "\t");
             }
             
             if (!$header) {
                 $header = array_map(function($h) {
-                    return strtolower(trim(str_replace('"', '', $h)));
+                    return strtolower(trim(str_replace(['"', "'"], '', $h)));
                 }, $data);
                 continue;
             }
             
             if (count($data) < 2 || empty($data[0])) continue;
             
-            $row = array_combine(array_slice($header, 0, count($data)), $data);
-            
-            $name = $row['nama siswa'] ?? $row['nama'] ?? null;
-            $jk = $row['jenis kelamin'] ?? $row['jk'] ?? null;
+            $row = array_combine(array_slice($header, 0, count($data)), array_slice($data, 0, count($header)));
+            if (!$row) continue;
+
+            $name = $row['nama siswa'] ?? $row['nama'] ?? $row['name'] ?? $row['nama_siswa'] ?? null;
+            $jk = $row['jenis kelamin'] ?? $row['jk'] ?? $row['jenis_kelamin'] ?? $row['sex'] ?? $row['gender'] ?? null;
             
             if (!$name || !$jk) continue;
             
             // Format JK to L/P
             $jkVal = 'L';
-            if (str_contains(strtoupper($jk), 'P') || str_contains(strtoupper($jk), 'WANITA')) {
+            if (str_contains(strtoupper($jk), 'P') || str_contains(strtoupper($jk), 'PEREMPUAN') || str_contains(strtoupper($jk), 'WANITA')) {
                 $jkVal = 'P';
+            }
+
+            $nisn = $row['nisn'] ?? $row['nis'] ?? null;
+            $agama = $row['agama'] ?? null;
+            $tempatLahir = $row['tempat lahir'] ?? $row['tempat_lahir'] ?? null;
+            $tanggalLahirRaw = $row['tanggal lahir'] ?? $row['tanggal_lahir'] ?? $row['tgl_lahir'] ?? $row['tgl lahir'] ?? null;
+            $alamat = $row['alamat'] ?? null;
+            $namaAyah = $row['nama ayah'] ?? $row['nama_ayah'] ?? $row['ayah'] ?? null;
+            $namaIbu = $row['nama ibu'] ?? $row['nama_ibu'] ?? $row['ibu'] ?? null;
+            $hpOrtu = $row['hp ortu'] ?? $row['hp_ortu'] ?? $row['no_hp'] ?? $row['hp'] ?? $row['telepon'] ?? null;
+
+            $tanggalLahir = null;
+            if ($tanggalLahirRaw) {
+                $tStr = trim(str_replace(['"', "'"], '', $tanggalLahirRaw));
+                if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/', $tStr, $matches)) {
+                    $tanggalLahir = sprintf('%04d-%02d-%02d', $matches[3], $matches[2], $matches[1]);
+                } elseif (strtotime($tStr)) {
+                    $tanggalLahir = date('Y-m-d', strtotime($tStr));
+                }
             }
 
             Siswa::create([
                 'class_id' => $request->class_id,
-                'name' => trim(str_replace('"', '', $name)),
+                'name' => trim(str_replace(['"', "'"], '', $name)),
                 'jk' => $jkVal,
-                'nisn' => isset($row['nisn']) ? trim(str_replace('"', '', $row['nisn'])) : null,
-                'agama' => isset($row['agama']) ? trim(str_replace('"', '', $row['agama'])) : null,
-                'tempat_lahir' => isset($row['tempat lahir']) ? trim(str_replace('"', '', $row['tempat lahir'])) : null,
-                'tanggal_lahir' => (isset($row['tanggal lahir']) && strtotime($row['tanggal lahir'])) ? date('Y-m-d', strtotime($row['tanggal lahir'])) : null,
-                'alamat' => isset($row['alamat']) ? trim(str_replace('"', '', $row['alamat'])) : null,
-                'nama_ayah' => isset($row['nama ayah']) ? trim(str_replace('"', '', $row['nama ayah'])) : null,
-                'nama_ibu' => isset($row['nama ibu']) ? trim(str_replace('"', '', $row['nama ibu'])) : null,
-                'hp_ortu' => isset($row['hp ortu']) ? trim(str_replace('"', '', $row['hp ortu'])) : null,
+                'nisn' => $nisn ? trim(str_replace(['"', "'"], '', $nisn)) : null,
+                'agama' => $agama ? trim(str_replace(['"', "'"], '', $agama)) : 'Islam',
+                'tempat_lahir' => $tempatLahir ? trim(str_replace(['"', "'"], '', $tempatLahir)) : null,
+                'tanggal_lahir' => $tanggalLahir,
+                'alamat' => $alamat ? trim(str_replace(['"', "'"], '', $alamat)) : null,
+                'nama_ayah' => $namaAyah ? trim(str_replace(['"', "'"], '', $namaAyah)) : null,
+                'nama_ibu' => $namaIbu ? trim(str_replace(['"', "'"], '', $namaIbu)) : null,
+                'hp_ortu' => $hpOrtu ? trim(str_replace(['"', "'"], '', $hpOrtu)) : null,
             ]);
             $importedCount++;
         }

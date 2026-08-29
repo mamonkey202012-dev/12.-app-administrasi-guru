@@ -30,10 +30,10 @@ Route::middleware(['auth', 'verified', 'role:guru_kelas,guru_mapel'])->group(fun
     
     // Students
     Route::post('/students', [TeacherController::class, 'storeSiswa'])->name('students.store');
+    Route::post('/students/import-csv', [TeacherController::class, 'importSiswaCSV'])->name('students.import_csv');
+    Route::post('/students/delete-multiple', [TeacherController::class, 'destroyMultipleSiswa'])->name('students.destroy_multiple');
     Route::post('/students/{siswa}', [TeacherController::class, 'updateSiswa'])->name('students.update'); // POST due to upload support in Laravel PUT requests
     Route::delete('/students/{siswa}', [TeacherController::class, 'destroySiswa'])->name('students.destroy');
-    Route::post('/students/delete-multiple', [TeacherController::class, 'destroyMultipleSiswa'])->name('students.destroy_multiple');
-    Route::post('/students/import-csv', [TeacherController::class, 'importSiswaCSV'])->name('students.import_csv');
     
     // Subjects (Mapels)
     Route::post('/subjects', [TeacherController::class, 'storeMapel'])->name('subjects.store');

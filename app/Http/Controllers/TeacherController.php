@@ -26,8 +26,8 @@ class TeacherController extends Controller
     {
         $user = Auth::user();
         
-        // Fetch all classes globally so both roles can access them
-        $classes = Kelas::orderBy('name', 'asc')->get()->map(function ($kelas) use ($user) {
+        // Fetch classes belonging to this teacher so data is isolated per account
+        $classes = Kelas::where('user_id', $user->id)->orderBy('name', 'asc')->get()->map(function ($kelas) use ($user) {
             
             // Load students
             $siswaList = Siswa::where('class_id', $kelas->id)
@@ -337,6 +337,8 @@ class TeacherController extends Controller
             'foto' => 'nullable|image|max:5120',
         ]);
 
+        Kelas::where('id', $data['class_id'])->where('user_id', Auth::id())->firstOrFail();
+
         if ($request->hasFile('foto')) {
             $data['foto'] = $request->file('foto')->store('students', 'public');
         }
@@ -494,6 +496,8 @@ class TeacherController extends Controller
             'name' => 'required|string|max:255'
         ]);
 
+        Kelas::where('id', $request->class_id)->where('user_id', Auth::id())->firstOrFail();
+
         Mapel::create([
             'class_id' => $request->class_id,
             'user_id' => Auth::id(),
@@ -516,6 +520,8 @@ class TeacherController extends Controller
             'mapel_id' => 'required|exists:mapels,id',
             'name' => 'required|string|max:255'
         ]);
+
+        Kelas::where('id', $request->class_id)->where('user_id', Auth::id())->firstOrFail();
 
         GradingColumn::create([
             'class_id' => $request->class_id,
@@ -616,7 +622,7 @@ class TeacherController extends Controller
         ]);
 
         if (isset($data['id'])) {
-            $jurnal = Jurnal::findOrFail($data['id']);
+            $jurnal = Jurnal::where('id', $data['id'])->where('user_id', Auth::id())->firstOrFail();
             $jurnal->update([
                 'tanggal' => $data['tanggal'],
                 'mapel_name' => $data['mapel'],
@@ -823,7 +829,7 @@ class TeacherController extends Controller
         ]);
 
         if (isset($data['id'])) {
-            $violation = Pelanggaran::findOrFail($data['id']);
+            $violation = Pelanggaran::where('id', $data['id'])->where('user_id', Auth::id())->firstOrFail();
             $violation->update($data);
             $msg = 'Laporan pelanggaran siswa berhasil diperbarui';
         } else {
@@ -853,7 +859,7 @@ class TeacherController extends Controller
         ]);
 
         if (isset($data['id'])) {
-            $inv = Inventaris::findOrFail($data['id']);
+            $inv = Inventaris::where('id', $data['id'])->where('user_id', Auth::id())->firstOrFail();
             $inv->update($data);
             $msg = 'Inventaris barang berhasil diperbarui';
         } else {
@@ -884,7 +890,7 @@ class TeacherController extends Controller
         ]);
 
         if (isset($data['id'])) {
-            $loan = Peminjaman::findOrFail($data['id']);
+            $loan = Peminjaman::where('id', $data['id'])->where('user_id', Auth::id())->firstOrFail();
             $loan->update($data);
             $msg = 'Catatan peminjaman buku berhasil diperbarui';
         } else {
@@ -994,15 +1000,7 @@ class TeacherController extends Controller
         $userId = Auth::id();
         $user = Auth::user();
         
-        // Guru kelas only gets their assigned class(es), Guru mapel gets all classes
-        if ($user->role === 'guru_kelas') {
-            $allClasses = Kelas::where('user_id', $user->id)->get();
-            if ($allClasses->isEmpty()) {
-                $allClasses = Kelas::all();
-            }
-        } else {
-            $allClasses = Kelas::all();
-        }
+        $allClasses = Kelas::where('user_id', $user->id)->get();
 
         $classesData = [];
         foreach ($allClasses as $kelas) {

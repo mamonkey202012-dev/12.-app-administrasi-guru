@@ -98,28 +98,29 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         }
     }, [initialClasses]);
 
-    // ----------------------------------------------------
-    // INERTIA FORMS & API ACTIONS
-    // ----------------------------------------------------
-    const profileForm = useForm({
-        namaGuru: initialProfile.namaGuru || '',
-        namaSekolah: initialProfile.namaSekolah || '',
-        nip: initialProfile.nip || '',
-        jabatan: initialProfile.jabatan || '',
-        email: initialProfile.email || '',
-        hp: initialProfile.hp || '',
-        motto: initialProfile.motto || '',
-        alamat: initialProfile.alamat || '',
-        tahunPelajaran: initialProfile.tahunPelajaran || '2025/2026',
-        semesterAktif: activeSemester,
-        visiSekolah: initialProfile.visiSekolah || '',
-        misiSekolah: initialProfile.misiSekolah || '',
-        namaKepsek: initialProfile.namaKepsek || 'H. Mulyadi, M.Pd.',
-        nipKepsek: initialProfile.nipKepsek || '197405122000031002',
-        foto: null,
-        logo_kiri: null,
-        logo_kanan: null,
-    });
+    useEffect(() => {
+        if (initialProfile && Object.keys(initialProfile).length > 0) {
+            profileForm.setData({
+                namaGuru: initialProfile.namaGuru || '',
+                namaSekolah: initialProfile.namaSekolah || '',
+                nip: initialProfile.nip || '',
+                jabatan: initialProfile.jabatan || '',
+                email: initialProfile.email || '',
+                hp: initialProfile.hp || '',
+                motto: initialProfile.motto || '',
+                alamat: initialProfile.alamat || '',
+                tahunPelajaran: initialProfile.tahunPelajaran || '2025/2026',
+                semesterAktif: activeSemester,
+                visiSekolah: initialProfile.visiSekolah || '',
+                misiSekolah: initialProfile.misiSekolah || '',
+                namaKepsek: initialProfile.namaKepsek || '',
+                nipKepsek: initialProfile.nipKepsek || '',
+                foto: null,
+                logo_kiri: null,
+                logo_kanan: null,
+            });
+        }
+    }, [initialProfile]);
 
     const classForm = useForm({ name: '', id: null });
     const studentForm = useForm({
@@ -952,10 +953,10 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
             month: 'long',
             year: 'numeric'
         });
-        const guruName = initialProfile.namaGuru || '-';
-        const guruNip = initialProfile.nip || '-';
-        const kepsekName = initialProfile.namaKepsek || 'H. Mulyadi, M.Pd.';
-        const kepsekNip = initialProfile.nipKepsek || '197405122000031002';
+        const guruName = profileForm.data.namaGuru || initialProfile.namaGuru || '-';
+        const guruNip = profileForm.data.nip || initialProfile.nip || '-';
+        const kepsekName = profileForm.data.namaKepsek || initialProfile.namaKepsek || '-';
+        const kepsekNip = profileForm.data.nipKepsek || initialProfile.nipKepsek || '-';
         
         return `
             <div class="signature-container">

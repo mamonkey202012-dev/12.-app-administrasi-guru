@@ -242,8 +242,8 @@ class TeacherController extends Controller
             'tahunPelajaran' => $user->tahun_pelajaran ?? '2025/2026',
             'visiSekolah' => $user->visi_sekolah ?? '',
             'misiSekolah' => $user->misi_sekolah ?? '',
-            'namaKepsek' => $user->nama_kepsek ?? 'H. Mulyadi, M.Pd.',
-            'nipKepsek' => $user->nip_kepsek ?? '197405122000031002',
+            'namaKepsek' => $user->nama_kepsek ?? '',
+            'nipKepsek' => $user->nip_kepsek ?? '',
         ];
 
         return Inertia::render('TeacherDashboard', [
@@ -314,8 +314,8 @@ class TeacherController extends Controller
             'semester_aktif' => $data['semesterAktif'] ?? 'Ganjil',
             'visi_sekolah' => $data['visiSekolah'],
             'misi_sekolah' => $data['misiSekolah'],
-            'nama_kepsek' => $data['namaKepsek'] ?? 'H. Mulyadi, M.Pd.',
-            'nip_kepsek' => $data['nipKepsek'] ?? '197405122000031002',
+            'nama_kepsek' => $data['namaKepsek'] ?? '',
+            'nip_kepsek' => $data['nipKepsek'] ?? '',
         ]);
 
         return redirect()->back()->with('success', 'Profil guru berhasil diperbarui');

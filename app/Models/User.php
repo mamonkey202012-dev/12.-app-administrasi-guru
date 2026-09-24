@@ -37,6 +37,8 @@ class User extends Authenticatable
         'misi_sekolah',
         'tahun_pelajaran',
         'semester_aktif',
+        'nama_kepsek',
+        'nip_kepsek',
     ];
 
     /**

@@ -114,6 +114,8 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         semesterAktif: activeSemester,
         visiSekolah: initialProfile.visiSekolah || '',
         misiSekolah: initialProfile.misiSekolah || '',
+        namaKepsek: initialProfile.namaKepsek || 'H. Mulyadi, M.Pd.',
+        nipKepsek: initialProfile.nipKepsek || '197405122000031002',
         foto: null,
         logo_kiri: null,
         logo_kanan: null,
@@ -146,6 +148,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
     const handleProfileSubmit = (e) => {
         e.preventDefault();
         profileForm.post(route('teacher.profile.update'), {
+            forceFormData: true,
             onSuccess: () => showToast('Profil berhasil diperbarui'),
             onError: () => showToast('Gagal memperbarui profil', 'error')
         });
@@ -951,13 +954,15 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         });
         const guruName = initialProfile.namaGuru || '-';
         const guruNip = initialProfile.nip || '-';
+        const kepsekName = initialProfile.namaKepsek || 'H. Mulyadi, M.Pd.';
+        const kepsekNip = initialProfile.nipKepsek || '197405122000031002';
         
         return `
             <div class="signature-container">
                 <div class="signature-box">
                     <p style="margin-bottom: 60px;">Mengetahui,<br/><b>Kepala Sekolah</b></p>
-                    <p style="margin: 0; text-decoration: underline; font-weight: bold;">H. Mulyadi, M.Pd.</p>
-                    <p style="margin: 0;">NIP. 197405122000031002</p>
+                    <p style="margin: 0; text-decoration: underline; font-weight: bold;">${kepsekName}</p>
+                    <p style="margin: 0;">NIP. ${kepsekNip}</p>
                 </div>
                 <div class="signature-box" style="text-align: right;">
                     <p style="margin-bottom: 60px;">Long Ikis, ${todayFormatted}<br/><b>Guru Kelas / Mapel</b></p>
@@ -1485,6 +1490,29 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     rows="3"
                                 />
                             </div>
+                            <div className="md:col-span-2 border-t border-gray-500/20 pt-4">
+                                <h3 className="font-bold text-sm mb-4 text-blue-500 uppercase"><i className="fas fa-user-tie"></i> Data Kepala Sekolah (Tanda Tangan Dokumen)</h3>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold mb-1 opacity-80">Nama Kepala Sekolah</label>
+                                <input 
+                                    type="text" 
+                                    value={profileForm.data.namaKepsek} 
+                                    onChange={(e) => profileForm.setData('namaKepsek', e.target.value)} 
+                                    className="w-full p-3 rounded-xl glass-input" 
+                                    placeholder="Nama Kepala Sekolah"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold mb-1 opacity-80">NIP Kepala Sekolah</label>
+                                <input 
+                                    type="text" 
+                                    value={profileForm.data.nipKepsek} 
+                                    onChange={(e) => profileForm.setData('nipKepsek', e.target.value)} 
+                                    className="w-full p-3 rounded-xl glass-input" 
+                                    placeholder="NIP Kepala Sekolah"
+                                />
+                            </div>
                             <div className="md:col-span-2">
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Foto Profil (Ubah)</label>
                                 <input 
@@ -1493,6 +1521,12 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                     className="w-full p-3 rounded-xl glass-input" 
                                     accept="image/*"
                                 />
+                                {initialProfile.foto && (
+                                    <div className="mt-2 flex items-center gap-2">
+                                        <img src={initialProfile.foto} className="h-10 w-10 object-cover rounded-full border border-white/20" alt="Foto Profil saat ini" />
+                                        <span className="text-[10px] opacity-75">Foto saat ini</span>
+                                    </div>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold mb-1 opacity-80">Logo Kiri / Pemda (Kop Surat)</label>

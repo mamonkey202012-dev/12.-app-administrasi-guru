@@ -98,6 +98,29 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         }
     }, [initialClasses]);
 
+    // ----------------------------------------------------
+    // INERTIA FORMS & API ACTIONS
+    // ----------------------------------------------------
+    const profileForm = useForm({
+        namaGuru: initialProfile.namaGuru || '',
+        namaSekolah: initialProfile.namaSekolah || '',
+        nip: initialProfile.nip || '',
+        jabatan: initialProfile.jabatan || '',
+        email: initialProfile.email || '',
+        hp: initialProfile.hp || '',
+        motto: initialProfile.motto || '',
+        alamat: initialProfile.alamat || '',
+        tahunPelajaran: initialProfile.tahunPelajaran || '2025/2026',
+        semesterAktif: activeSemester,
+        visiSekolah: initialProfile.visiSekolah || '',
+        misiSekolah: initialProfile.misiSekolah || '',
+        namaKepsek: initialProfile.namaKepsek || '',
+        nipKepsek: initialProfile.nipKepsek || '',
+        foto: null,
+        logo_kiri: null,
+        logo_kanan: null,
+    });
+
     useEffect(() => {
         if (initialProfile && Object.keys(initialProfile).length > 0) {
             profileForm.setData({
@@ -2969,7 +2992,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             <i className={`fas ${isSidebarOpen ? 'fa-times' : 'fa-bars'} text-lg`}></i>
                         </button>
                         <div className="profile-frame w-16 h-16 md:w-20 md:h-20 lg:w-24 lg:h-24 flex-shrink-0 shadow-lg cursor-pointer border-2 border-white dark:border-slate-700" onClick={() => toggleModal('profilePhoto', true)}>
-                            {profileForm.data.foto || initialProfile.foto ? (
+                            {initialProfile.foto ? (
                                 <img src={initialProfile.foto} alt="Foto Profil" className="w-full h-full object-cover" />
                             ) : (
                                 <div className="w-full h-full flex items-center justify-center text-3xl text-slate-500 dark:text-gray-400 bg-slate-200/50 dark:bg-white/20"><i className="fas fa-user"></i></div>

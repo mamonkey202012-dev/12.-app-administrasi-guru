@@ -987,7 +987,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         const html = `
             ${generateKopSurat()}
             <h3 class="text-center">REKAP ABSENSI HARIAN SISWA</h3>
-            <p><b>Kelas:</b> ${activeClass.name} | <b>Tanggal:</b> ${absenDate}</p>
+            <p><b>Kelas:</b> ${activeClass.name || activeClass.nama} | <b>Tanggal:</b> ${absenDate}</p>
             <table>
                 <thead>
                     <tr>
@@ -1026,7 +1026,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         const html = `
             ${generateKopSurat()}
             <h3 class="text-center">DAFTAR INDUK DATA SISWA KELAS</h3>
-            <p><b>Kelas:</b> ${activeClass.name} | <b>Tahun Pelajaran:</b> ${initialProfile.tahunPelajaran}</p>
+            <p><b>Kelas:</b> ${activeClass.name || activeClass.nama} | <b>Tahun Pelajaran:</b> ${initialProfile.tahunPelajaran}</p>
             <table>
                 <thead>
                     <tr>
@@ -1087,7 +1087,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         const html = `
             ${generateKopSurat()}
             <h3 class="text-center">DAFTAR HASIL BELAJAR SISWA</h3>
-            <p><b>Kelas:</b> ${activeClass.name} | <b>Mata Pelajaran:</b> ${activeMapel.name}</p>
+            <p><b>Kelas:</b> ${activeClass.name || activeClass.nama} | <b>Mata Pelajaran:</b> ${activeMapel.name}</p>
             <table>
                 <thead>
                     <tr>
@@ -1126,7 +1126,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         const html = `
             ${generateKopSurat()}
             <h3 class="text-center">LAPORAN PELANGGARAN KEDISIPLINAN SISWA</h3>
-            <p><b>Kelas:</b> ${activeClass.name} | <b>Tahun Pelajaran:</b> ${initialProfile.tahunPelajaran}</p>
+            <p><b>Kelas:</b> ${activeClass.name || activeClass.nama} | <b>Tahun Pelajaran:</b> ${initialProfile.tahunPelajaran}</p>
             <table>
                 <thead>
                     <tr>
@@ -1166,7 +1166,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
         const html = `
             ${generateKopSurat()}
             <h3 class="text-center">DAFTAR INVENTARIS BARANG KELAS</h3>
-            <p><b>Kelas:</b> ${activeClass.name} | <b>Tahun Pelajaran:</b> ${initialProfile.tahunPelajaran}</p>
+            <p><b>Kelas:</b> ${activeClass.name || activeClass.nama} | <b>Tahun Pelajaran:</b> ${initialProfile.tahunPelajaran}</p>
             <table>
                 <thead>
                     <tr>
@@ -2235,7 +2235,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                 {/* Matriks Jadwal Mingguan */}
                                 <div className="space-y-4">
                                     <h3 className="font-orbitron font-bold text-base md:text-lg flex items-center gap-2">
-                                        <i className="fas fa-calendar-week text-indigo-500"></i> Jadwal Pelajaran Kelas {activeClass.name}
+                                        <i className="fas fa-calendar-week text-indigo-500"></i> Jadwal Pelajaran Kelas {activeClass ? (activeClass.name || activeClass.nama) : ''}
                                     </h3>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2964,7 +2964,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                             {/* Class active selector */}
                             <button onClick={() => toggleModal('classSelector', true)} className="px-4 py-2.5 rounded-2xl text-xs md:text-sm font-bold flex items-center gap-2 glass-btn shadow-sm">
                                 <i className="fas fa-graduation-cap text-blue-500"></i> 
-                                <span className="max-w-[120px] truncate">{activeClass ? activeClass.name : 'Pilih Kelas'}</span> 
+                                <span className="max-w-[120px] truncate">{activeClass ? (activeClass.name || activeClass.nama) : 'Pilih Kelas'}</span> 
                                 <i className="fas fa-chevron-down text-xs ml-1 opacity-70"></i>
                             </button>
                             
@@ -3102,12 +3102,12 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                             }} 
                                             className={`flex-1 p-3 rounded-xl font-bold text-sm text-left border flex items-center justify-between ${currentClassId === c.id ? 'bg-blue-600/10 border-blue-500 text-blue-600' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
                                         >
-                                            <span>{c.name}</span>
-                                            <span className="text-xs opacity-70">({c.siswa.length} Siswa)</span>
+                                            <span>{c.name || c.nama}</span>
+                                            <span className="text-xs opacity-70">({c.siswa ? c.siswa.length : 0} Siswa)</span>
                                         </button>
                                         <button 
                                             onClick={() => {
-                                                classForm.setData({ name: c.nama, id: c.id });
+                                                classForm.setData({ name: c.name || c.nama, id: c.id });
                                                 toggleModal('classSelector', false);
                                                 toggleModal('classEdit', true);
                                             }}
@@ -3118,7 +3118,7 @@ export default function TeacherDashboard({ initialClasses = [], initialProfile =
                                         <button 
                                             onClick={() => {
                                                 toggleModal('classSelector', false);
-                                                handleClassDelete(c.id, c.nama);
+                                                handleClassDelete(c.id, c.name || c.nama);
                                             }}
                                             className="p-3 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-xl transition"
                                         >

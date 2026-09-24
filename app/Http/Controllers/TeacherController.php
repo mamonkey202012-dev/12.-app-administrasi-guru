@@ -57,49 +57,68 @@ class TeacherController extends Controller
                 ->orderBy('name', 'asc')
                 ->get();
 
-            // Structure grades (nilaiPerMapel)
+            // Structure grades (nilaiPerMapel) via batch query to eliminate N+1 latency
+            $siswaIds = $siswaList->pluck('id')->toArray();
             $nilaiPerMapel = [];
-            foreach ($mapelList as $mapel) {
-                $columns = GradingColumn::where('class_id', $kelas->id)
-                    ->where('mapel_id', $mapel->id)
+
+            if (!empty($siswaIds) && $mapelList->isNotEmpty()) {
+                $allColumns = GradingColumn::where('class_id', $kelas->id)
+                    ->whereIn('mapel_id', $mapelList->pluck('id'))
                     ->where('user_id', $user->id)
                     ->get();
 
-                $kolomNilai = $columns->map(function ($col) {
-                    return [
-                        'id' => 'col_' . $col->id,
-                        'nama' => $col->name,
-                    ];
-                })->toArray();
+                $allColumnIds = $allColumns->pluck('id')->toArray();
 
-                $nilaiData = [];
-                foreach ($siswaList as $s) {
-                    $studentGrades = [];
-                    foreach ($columns as $col) {
-                        $grade = Nilai::where('siswa_id', $s['id'])
-                            ->where('grading_column_id', $col->id)
-                            ->first();
-                        if ($grade) {
-                            $studentGrades['col_' . $col->id] = $grade->value;
-                        }
-                    }
-                    if (!empty($studentGrades)) {
-                        $nilaiData[$s['id']] = $studentGrades;
+                $gradesMap = [];
+                if (!empty($allColumnIds)) {
+                    $allGrades = Nilai::whereIn('siswa_id', $siswaIds)
+                        ->whereIn('grading_column_id', $allColumnIds)
+                        ->get(['siswa_id', 'grading_column_id', 'value']);
+
+                    foreach ($allGrades as $g) {
+                        $gradesMap[$g->grading_column_id][$g->siswa_id] = $g->value;
                     }
                 }
 
-                $nilaiPerMapel[$mapel->id] = [
-                    'kolomNilai' => $kolomNilai,
-                    'nilaiData' => $nilaiData,
-                ];
+                foreach ($mapelList as $mapel) {
+                    $columns = $allColumns->where('mapel_id', $mapel->id);
+
+                    $kolomNilai = $columns->map(function ($col) {
+                        return [
+                            'id' => 'col_' . $col->id,
+                            'nama' => $col->name,
+                        ];
+                    })->values()->toArray();
+
+                    $nilaiData = [];
+                    foreach ($columns as $col) {
+                        $colGrades = $gradesMap[$col->id] ?? [];
+                        foreach ($colGrades as $sId => $val) {
+                            $nilaiData[$sId]['col_' . $col->id] = $val;
+                        }
+                    }
+
+                    $nilaiPerMapel[$mapel->id] = [
+                        'kolomNilai' => $kolomNilai,
+                        'nilaiData' => $nilaiData,
+                    ];
+                }
+            } else {
+                foreach ($mapelList as $mapel) {
+                    $nilaiPerMapel[$mapel->id] = [
+                        'kolomNilai' => [],
+                        'nilaiData' => [],
+                    ];
+                }
             }
 
-            // Load attendance (absenSiswa) recorded by this teacher
-            $absenSiswa = Absensi::join('siswas', 'absensis.siswa_id', '=', 'siswas.id')
-                ->where('siswas.class_id', $kelas->id)
-                ->where('absensis.user_id', $user->id)
-                ->select('absensis.id', 'absensis.siswa_id as siswaId', 'absensis.tanggal', 'absensis.status')
-                ->get();
+            // Load attendance (absenSiswa) recorded by this teacher using indexed batch query
+            $absenSiswa = !empty($siswaIds)
+                ? Absensi::whereIn('siswa_id', $siswaIds)
+                    ->where('user_id', $user->id)
+                    ->select('id', 'siswa_id as siswaId', 'tanggal', 'status')
+                    ->get()
+                : collect([]);
 
             // Load journals (jurnals) recorded by this teacher
             $jurnal = Jurnal::where('class_id', $kelas->id)
@@ -190,6 +209,7 @@ class TeacherController extends Controller
             return [
                 'id' => $kelas->id,
                 'nama' => $kelas->name,
+                'name' => $kelas->name,
                 'siswa' => $siswaList,
                 'mapel' => $mapelList,
                 'nilaiPerMapel' => $nilaiPerMapel,
@@ -308,6 +328,7 @@ class TeacherController extends Controller
 
     public function updateClass(Request $request, Kelas $class)
     {
+        if ($class->user_id !== Auth::id()) abort(403, 'Akses ditolak: Kelas ini bukan milik Anda.');
         $request->validate(['name' => 'required|string|max:255']);
         $class->update(['name' => $request->name]);
         return redirect()->back()->with('success', 'Nama kelas berhasil diubah');
@@ -315,6 +336,7 @@ class TeacherController extends Controller
 
     public function destroyClass(Kelas $class)
     {
+        if ($class->user_id !== Auth::id()) abort(403, 'Akses ditolak: Kelas ini bukan milik Anda.');
         $class->delete();
         return redirect()->back()->with('success', 'Kelas berhasil dihapus');
     }
@@ -349,6 +371,7 @@ class TeacherController extends Controller
 
     public function updateSiswa(Request $request, Siswa $siswa)
     {
+        if ($siswa->kelas->user_id !== Auth::id()) abort(403, 'Akses ditolak: Data siswa ini bukan milik kelas Anda.');
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'nisn' => 'nullable|string|max:20',
@@ -376,6 +399,7 @@ class TeacherController extends Controller
 
     public function destroySiswa(Siswa $siswa)
     {
+        if ($siswa->kelas->user_id !== Auth::id()) abort(403, 'Akses ditolak: Data siswa ini bukan milik kelas Anda.');
         if ($siswa->foto) {
             Storage::disk('public')->delete($siswa->foto);
         }
@@ -386,7 +410,9 @@ class TeacherController extends Controller
     public function destroyMultipleSiswa(Request $request)
     {
         $request->validate(['ids' => 'required|array', 'ids.*' => 'exists:siswas,id']);
-        $students = Siswa::whereIn('id', $request->ids)->get();
+        $students = Siswa::whereIn('id', $request->ids)
+            ->whereHas('kelas', fn($q) => $q->where('user_id', Auth::id()))
+            ->get();
         foreach ($students as $siswa) {
             if ($siswa->foto) {
                 Storage::disk('public')->delete($siswa->foto);
@@ -508,6 +534,7 @@ class TeacherController extends Controller
 
     public function destroyMapel(Mapel $mapel)
     {
+        if ($mapel->user_id !== Auth::id()) abort(403, 'Akses ditolak: Mata pelajaran ini bukan milik Anda.');
         $mapel->delete();
         return redirect()->back()->with('success', 'Mata pelajaran berhasil dihapus');
     }
@@ -534,6 +561,7 @@ class TeacherController extends Controller
 
     public function updateGradingColumn(Request $request, GradingColumn $column)
     {
+        if ($column->user_id !== Auth::id()) abort(403, 'Akses ditolak: Kolom penilaian ini bukan milik Anda.');
         $request->validate(['name' => 'required|string|max:255']);
         $column->update(['name' => $request->name]);
         return redirect()->back()->with('success', 'Nama kolom penilaian berhasil diubah');
@@ -541,6 +569,7 @@ class TeacherController extends Controller
 
     public function destroyGradingColumn(GradingColumn $column)
     {
+        if ($column->user_id !== Auth::id()) abort(403, 'Akses ditolak: Kolom penilaian ini bukan milik Anda.');
         $column->delete();
         return redirect()->back()->with('success', 'Kolom penilaian berhasil dihapus');
     }
@@ -647,6 +676,7 @@ class TeacherController extends Controller
 
     public function destroyJurnal(Jurnal $jurnal)
     {
+        if ($jurnal->user_id !== Auth::id()) abort(403, 'Akses ditolak.');
         $jurnal->delete();
         return redirect()->back()->with('success', 'Jurnal berhasil dihapus');
     }
@@ -676,6 +706,7 @@ class TeacherController extends Controller
 
     public function destroyJadwal(Jadwal $jadwal)
     {
+        if ($jadwal->user_id !== Auth::id()) abort(403, 'Akses ditolak.');
         $jadwal->delete();
         return redirect()->back()->with('success', 'Jadwal pelajaran berhasil dihapus');
     }
@@ -842,6 +873,7 @@ class TeacherController extends Controller
 
     public function destroyViolation(Pelanggaran $violation)
     {
+        if ($violation->user_id !== Auth::id()) abort(403, 'Akses ditolak.');
         $violation->delete();
         return redirect()->back()->with('success', 'Laporan pelanggaran berhasil dihapus');
     }
@@ -872,6 +904,7 @@ class TeacherController extends Controller
 
     public function destroyInventory(Inventaris $inventory)
     {
+        if ($inventory->user_id !== Auth::id()) abort(403, 'Akses ditolak.');
         $inventory->delete();
         return redirect()->back()->with('success', 'Barang inventaris berhasil dihapus');
     }
@@ -903,6 +936,7 @@ class TeacherController extends Controller
 
     public function destroyLoan(Peminjaman $loan)
     {
+        if ($loan->user_id !== Auth::id()) abort(403, 'Akses ditolak.');
         $loan->delete();
         return redirect()->back()->with('success', 'Catatan peminjaman berhasil dihapus');
     }
@@ -913,6 +947,8 @@ class TeacherController extends Controller
         $request->validate(['class_id' => 'required|exists:classes,id']);
         $classId = $request->class_id;
         $userId = Auth::id();
+
+        Kelas::where('id', $classId)->where('user_id', $userId)->firstOrFail();
 
         // Reset operational data for this class and user
         Absensi::join('siswas', 'absensis.siswa_id', '=', 'siswas.id')

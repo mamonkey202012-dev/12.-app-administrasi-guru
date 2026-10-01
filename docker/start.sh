@@ -14,11 +14,22 @@ php artisan storage:link || true
 
 # Pastikan APP_KEY tersedia agar enkripsi session dan cookie berfungsi
 if [ -z "$APP_KEY" ]; then
-    if [ ! -f /var/www/html/.env ]; then
-        touch /var/www/html/.env
+    if [ -f /var/www/html/database/.app_key ]; then
+        export APP_KEY=$(cat /var/www/html/database/.app_key)
+    else
+        NEW_KEY="base64:$(php -r 'echo base64_encode(random_bytes(32));')"
+        export APP_KEY="$NEW_KEY"
+        echo "$NEW_KEY" > /var/www/html/database/.app_key
     fi
-    echo "⚠️ APP_KEY belum ditentukan di environment. Menghasilkan APP_KEY otomatis..."
-    php artisan key:generate --force || true
+fi
+echo "🔑 APP_KEY terpasang."
+
+# Pastikan APP_KEY tersimpan di file .env container
+touch /var/www/html/.env
+if grep -q "APP_KEY=" /var/www/html/.env; then
+    sed -i "s|^APP_KEY=.*|APP_KEY=$APP_KEY|" /var/www/html/.env
+else
+    echo "APP_KEY=$APP_KEY" >> /var/www/html/.env
 fi
 
 # Jalankan migrasi database otomatis saat kontainer dinyalakan

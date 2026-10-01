@@ -12,6 +12,15 @@ chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/d
 # Buat symbolic link storage jika belum ada
 php artisan storage:link || true
 
+# Pastikan APP_KEY tersedia agar enkripsi session dan cookie berfungsi
+if [ -z "$APP_KEY" ]; then
+    if [ ! -f /var/www/html/.env ]; then
+        touch /var/www/html/.env
+    fi
+    echo "⚠️ APP_KEY belum ditentukan di environment. Menghasilkan APP_KEY otomatis..."
+    php artisan key:generate --force || true
+fi
+
 # Jalankan migrasi database otomatis saat kontainer dinyalakan
 php artisan migrate --force || true
 
